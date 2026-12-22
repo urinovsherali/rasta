@@ -8,7 +8,8 @@
 <link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/app.webmanifest">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4efed,#170a0e);--card:light-dark(#fff,#261118);--ink:light-dark(#2a0a14,#ffeae0);--mute:light-dark(#6d4f58,#c9a5a6);--line:light-dark(#e6d8d4,#4a2730);--field:light-dark(#fff,#2f161e);--tint:light-dark(#fbe9de,#3a1a20);--pom:light-dark(#a3123a,#7d0d2c);--brand:light-dark(#a3123a,#ff9db4);--link:light-dark(#2340c0,#a9b9ff);--bad:light-dark(#b3141f,#ff9c94)}
+:root{color-scheme:light dark;--bg:#f4efed;--card:#fff;--ink:#2a0a14;--mute:#6d4f58;--line:#e6d8d4;--field:#fff;--tint:#fbe9de;--pom:#a3123a;--brand:#a3123a;--link:#2340c0;--bad:#b3141f}
+@media(prefers-color-scheme:dark){:root{--bg:#170a0e;--card:#261118;--ink:#ffeae0;--mute:#c9a5a6;--line:#4a2730;--field:#2f161e;--tint:#3a1a20;--pom:#7d0d2c;--brand:#ff9db4;--link:#a9b9ff;--bad:#ff9c94}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
@@ -112,7 +113,7 @@ a.plain{color:inherit;text-decoration:none;display:inline-block}
 #g-chats a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:center;color:inherit;text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
 #g-chats a:hover{border-color:var(--mute)}#g-chats span,#g-chats .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #g-chats .sub{grid-column:1/-1}#g-chats i{font-style:normal;font-weight:700;background:var(--pom);color:#fff;border-radius:11px;padding:0 8px;font-size:14px;justify-self:end}
-body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh}#v-chat{width:100%;max-width:900px;flex:1;display:flex;flex-direction:column;padding-block:12px 20px}#chat{flex:1;display:flex;flex-direction:column}
+body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100vh;height:100dvh}#v-chat{width:100%;max-width:900px;flex:1;display:flex;flex-direction:column;padding-block:12px 20px}#chat{flex:1;display:flex;flex-direction:column}
 #c-top h2{font-size:22px;overflow-wrap:anywhere}#c-top .row>div{margin-right:auto}#c-top a{overflow-wrap:anywhere}
 /* Reversed, the box rests on the newest message by itself, also when a phone keyboard shrinks it. */
 #c-box{position:relative;display:flex;flex-direction:column-reverse;flex:1 0 0px;min-height:200px;overflow-y:auto;margin-top:14px;padding:14px;background:var(--bg);border-radius:8px}

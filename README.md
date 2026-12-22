@@ -8,7 +8,13 @@ Oʻzbekcha eʼlonlar sayti. Node 22 dan boshqa kutubxona kerak emas, maʼlumotla
 node server.mjs
 ```
 
-Keyin http://localhost:3000 ni oching.
+Keyin http://localhost:3000 ni oching. Sayt boshida boʻsh boʻladi. Uni namuna eʼlonlar bilan koʻrish uchun:
+
+```bash
+node namuna.mjs
+```
+
+Keyin http://localhost:3001 ni oching. Namunalar alohida bazada (`data/namuna`) turadi, haqiqiy saytga tushmaydi.
 
 ## Internetga chiqarish
 

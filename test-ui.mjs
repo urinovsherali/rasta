@@ -14,6 +14,7 @@ try{
  let log='';const until=async re=>{for(let i=0;i<100;i++){const m=re.exec(log);if(m)return m[1];await new Promise(ok=>setTimeout(ok,50))}throw Error('not in log: '+re)},smsTo=n=>until(new RegExp(`SMS ${n}: \\D*(\\d{6})`));
  srv.stdout.on('data',d=>log+=d);await until(/(Rasta: http)/);b=await chromium.launch({channel:'chromium'}); // the lighter default build always answers "denied" about notifications
 
+ assert.ok(!(await (await fetch(U)).text()).includes('light-dark('),'Chromium before 123, as in Cent Browser, would lose every colour');
  const errors=[],open=async()=>{const p=await (await b.newContext({viewport:{width:1100,height:900}})).newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>/Content Security/.test(m.text())&&errors.push(m.text()));return p};
  const p=await open(),snap=async n=>shots&&p.screenshot({path:`${shots}/${n}.png`}),seen=(s,o)=>p.locator(s,o).first().waitFor();
  // No push service is reachable from a test, so subscribing is faked; the worker and the notification are real
