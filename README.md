@@ -22,7 +22,7 @@ Kerak: Docker oʻrnatilgan server (1 GB xotira yetadi) va A yozuvi shu serverga 
 docker compose up -d --build
 ```
 
-Admin shu telefon va parol bilan saytga kiradi va istalgan eʼlonni oʻchira oladi. Parolni `.env` da oʻzgartirib, buyruqni qayta bering.
+Admin shu telefon va parol bilan saytga kiradi va istalgan eʼlonni oʻchira oladi, «Mening» sahifasidagi «Shikoyatlar» boʻlimida shikoyatlarni koʻradi va sotuvchini bloklaydi. Bloklangan sotuvchining eʼlonlari yashiriladi, blokdan chiqarilsa qaytadi. Parolni `.env` da oʻzgartirib, buyruqni qayta bering.
 
 ## Zaxira nusxa
 
@@ -45,4 +45,5 @@ Ikkinchisiga Playwright kerak.
 ## Hali yoʻq
 
 - Telefon raqami SMS bilan tasdiqlanmaydi, unutilgan parolni tiklab boʻlmaydi.
-- Foydalanuvchini bloklash, shikoyat tugmasi, chat, toʻlov.
+- Bloklangan odam boshqa raqam bilan yangi hisob ocha oladi, buni ham SMS tasdiqlash cheklaydi.
+- Chat, toʻlov.

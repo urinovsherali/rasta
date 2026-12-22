@@ -52,6 +52,19 @@ try{
  const db=new DatabaseSync(DATA+'/rasta.db');db.prepare('UPDATE photos SET at=1 WHERE id=?').run(stray);
  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('parol-ann-1'));db.close();await start();
  assert.equal((await ann('/api/mine')).b.ads.length,2);assert.deepEqual(readdirSync(DATA+'/photos'),[ph2+'.jpg']);
+ // Reports: signed-in strangers only, a known reason, one per person; only the admin reads them
+ const rep=(who,why='Firibgarlik')=>who('/api/reports/'+id,'PUT',{why});
+ assert.equal((await rep(guest)).s,401);assert.equal((await rep(ann)).s,403);assert.equal((await rep(bob,'<b>')).s,422);
+ await rep(bob);await rep(bob,'Taqiqlangan mahsulot');assert.equal((await bob('/api/reports')).s,403);assert.equal((await bob('/api/reports/'+id,'DELETE')).s,403);
+ const seen=(await admin('/api/ads/'+id)).b;assert.deepEqual(seen.why,[{why:'Taqiqlangan mahsulot',n:1}]);assert.ok(!('why' in (await bob('/api/ads/'+id)).b));assert.equal((await admin('/api/me')).b.reports,1);
+ assert.equal((await admin('/api/reports')).b.ads[0].k,1);await admin('/api/reports/'+id,'DELETE');assert.equal((await admin('/api/reports')).b.ads.length,0);
+ // Blocking hides the seller everywhere and ends their access; unblocking brings it all back
+ await rep(bob);assert.equal((await bob('/api/blocks/'+seen.user,'PUT')).s,403);assert.equal((await admin('/api/blocks/1','PUT')).s,403,'the admin cannot be blocked');
+ assert.equal((await admin('/api/blocks/'+seen.user,'PUT')).s,200);
+ assert.equal((await ann('/api/mine')).s,401);assert.equal((await ann('/api/ads','POST',ad())).s,401);assert.equal((await guest('/api/login','POST',{phone:'905550101',password:'parol-ann-1'})).s,403);
+ assert.equal((await guest('/api/ads/'+id)).s,404);assert.equal((await guest('/api/ads')).b.total,2);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal((await admin('/api/ads/'+id)).b.off,true);
+ const q2=(await admin('/api/reports')).b;assert.equal(q2.ads.length,0);assert.deepEqual(q2.blocked,[{id:seen.user,phone:'998905550101',n:2}]);
+ await admin('/api/blocks/'+seen.user,'DELETE');assert.equal((await ann('/api/mine')).b.ads.length,2);assert.equal((await guest('/api/ads')).b.total,4);assert.equal((await bob('/api/saved')).b.ads.length,1);
  // Moderation removes the ad, its photo and the favourites pointing at it
  assert.equal((await admin('/api/ads/'+id,'DELETE')).s,200);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal(readdirSync(DATA+'/photos').length,0);
  // Logging out ends the session on the server; repeated guesses are stopped

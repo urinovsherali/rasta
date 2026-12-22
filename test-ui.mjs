@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3912,shots=process.argv[2],U='http://localhost:'+PORT;
-const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT},stdio:['ignore','pipe','inherit']});
+const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998905550000',ADMIN_PASSWORD:'juda-uzun-parol'},stdio:['ignore','pipe','inherit']});
 let b;
 try{
  await new Promise(ok=>srv.stdout.once('data',ok));b=await chromium.launch();
@@ -28,6 +28,12 @@ try{
  await g.goto(U+'/'+new URL(p.url()).hash);await g.locator('#ad .tel').waitFor();assert.equal(await g.locator('#ad .tel').textContent(),'+998 90 555 01 01');assert.equal(await g.locator('[data-edit],[data-del]').count(),0);
  await g.click('#ad [data-fav]');await g.click('#l-sw');await g.fill('#l-tel','905550102');await g.fill('#l-p','parol-bob-1');await g.click('#l-go');
  await g.click('#ad [data-fav]');await g.locator('text=Saqlangandan olish').waitFor();await g.click('nav a[href="#saved"]');await g.locator('#g-saved .t').waitFor();
+ // Report it, then the admin blocks and unblocks the seller
+ await g.click('#g-saved a');await g.click('[data-rep]');await g.click('#rep-y');await g.locator('#rep-e:not(:empty)').waitFor();await g.getByLabel('Firibgarlik').check();assert.equal(await g.locator('#rep-e').textContent(),'');if(shots)await g.screenshot({path:shots+'/report.png'});await g.click('#rep-y');await g.locator('text=Shikoyatingiz yuborildi.').waitFor();assert.equal(await g.locator('.mod').count(),0);
+ const m=await open();await m.goto(U+'/#reports');await m.fill('#l-tel','905550000');await m.fill('#l-p','juda-uzun-parol');await m.click('#l-go');await m.locator('text=1 ta shikoyat').waitFor();if(shots)await m.screenshot({path:shots+'/reports.png'});
+ await m.click('#g-reports a');await m.locator('text=Shikoyatlar: Firibgarlik (1)').waitFor();assert.equal(await m.locator('[data-rep]').count(),0);if(shots)await m.screenshot({path:shots+'/mod.png'});await m.click('[data-block]');await m.click('#ask-n');await m.click('[data-block]');await m.click('#ask-y');await m.locator('#ad [data-free]').waitFor();
+ await g.click('nav a[href="#home"]');await g.locator('text=Rasta hozircha boʻsh').waitFor();
+ await m.click('nav a[href="#mine"]');await m.click('#adm');await m.locator('#blocked .row').waitFor();if(shots)await m.screenshot({path:shots+'/blocked.png'});await m.click('#blocked [data-free]');await m.locator('#blocked .row').waitFor({state:'detached'});
  const jar=(await g.context().cookies()).map(c=>c.name+'='+c.value).join();for(let i=0;i<19;i++)await fetch(U+'/api/ads',{method:'POST',headers:{cookie:jar},body:JSON.stringify({t:'Sinov buyumi '+i,c:['auto','home','tech','house','kids','pets','work','other'][i%8],r:'Jizzax',p:String(i*125000),d:'Sinov uchun tavsif matni.',n:'Sinov',tel:'905550102',ph:[]})});
  // Search and filters
  await p.click('nav a[href="#home"]');await seen('text=20 ta e’lon');await snap('home');

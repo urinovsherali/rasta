@@ -4,7 +4,7 @@ import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:cry
 import {mkdirSync,readFileSync} from 'node:fs';
 import {readFile,rm,writeFile} from 'node:fs/promises';
 import {promisify} from 'node:util';
-import {CATS,REG,check,fold,num,tel} from './shared.mjs';
+import {WHY,check,fold,num,tel} from './shared.mjs';
 
 const {PORT=3000,DATA='data',ADMIN_PHONE,ADMIN_PASSWORD,TRUST_PROXY}=process.env;
 const DAY=864e5,PAGE=40;
@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,user INTEGER NOT NULL RE
 CREATE TABLE IF NOT EXISTS ads(id TEXT PRIMARY KEY,user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,t TEXT NOT NULL,c TEXT NOT NULL,r TEXT NOT NULL,p INTEGER,d TEXT NOT NULL,n TEXT NOT NULL,tel TEXT NOT NULL,ph TEXT NOT NULL,at INTEGER NOT NULL,find TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,ad TEXT REFERENCES ads ON DELETE SET NULL,at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,ad TEXT NOT NULL REFERENCES ads ON DELETE CASCADE,PRIMARY KEY(user,ad)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS reports(ad TEXT NOT NULL REFERENCES ads ON DELETE CASCADE,user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,why TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(ad,user)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS blocked(user INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ads_at ON ads(at);CREATE INDEX IF NOT EXISTS ads_user ON ads(user);CREATE INDEX IF NOT EXISTS photos_ad ON photos(ad);CREATE INDEX IF NOT EXISTS favs_ad ON favs(ad);`);
 const one=(q,...a)=>db.prepare(q).get(...a),all=(q,...a)=>db.prepare(q).all(...a),run=(q,...a)=>db.prepare(q).run(...a);
 const tx=f=>{db.exec('BEGIN IMMEDIATE');try{f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}};
@@ -50,14 +52,14 @@ async function json(req){try{const v=JSON.parse(await body(req,3e4));if(v&&typeo
 const cookie=(v,age)=>({'Set-Cookie':`s=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`});
 function login(user){const t=randomBytes(32).toString('hex');run('INSERT INTO sessions VALUES(?,?,?)',sha(t),user,Date.now()+90*DAY);return cookie(t,90*86400)}
 const card=a=>({id:a.id,t:a.t,c:a.c,r:a.r,p:a.p,ph:JSON.parse(a.ph).slice(0,1),at:a.at});
-const profile=u=>u&&{phone:u.phone,mod:!!u.mod,favs:all('SELECT ad FROM favs WHERE user=?',u.id).map(x=>x.ad),n:one('SELECT n FROM ads WHERE user=? ORDER BY at DESC LIMIT 1',u.id)?.n||''};
+const profile=u=>u&&{phone:u.phone,mod:!!u.mod,favs:all('SELECT ad FROM favs WHERE user=?',u.id).map(x=>x.ad),n:one('SELECT n FROM ads WHERE user=? ORDER BY at DESC LIMIT 1',u.id)?.n||'',reports:u.mod?one('SELECT COUNT(DISTINCT ad) n FROM reports').n:0};
 
 function search(q){
- const w=[],a=[],add=(s,...v)=>{w.push(s);a.push(...v)},g=k=>q.get(k)||'';
+ const w=['user NOT IN (SELECT user FROM blocked)'],a=[],add=(s,...v)=>{w.push(s);a.push(...v)},g=k=>q.get(k)||'';
  for(const x of fold(g('q').slice(0,80)).split(/\s+/).filter(Boolean).slice(0,8))add("find LIKE ? ESCAPE '\\'",'%'+x.replace(/[\\%_]/g,'\\$&')+'%');
  if(g('c'))add('c=?',g('c'));if(g('r'))add('r=?',g('r'));
  if(num(g('min'))!==null)add('p>=?',num(g('min')));if(num(g('max'))!==null)add('p<=?',num(g('max')));
- const from='FROM ads'+(w.length?' WHERE '+w.join(' AND '):''),sort={low:'p IS NULL,p,',high:'p IS NULL,p DESC,'}[g('s')]||'';
+ const from='FROM ads WHERE '+w.join(' AND '),sort={low:'p IS NULL,p,',high:'p IS NULL,p DESC,'}[g('s')]||'';
  // shortcut: LIKE reads every ad, fine to tens of thousands, then switch to SQLite FTS5.
  return{total:one('SELECT COUNT(*) n '+from,...a).n,ads:all(`SELECT * ${from} ORDER BY ${sort}at DESC,id LIMIT ${PAGE} OFFSET ?`,...a,Math.min(num(g('skip'))||0,1e6)).map(card)};
 }
@@ -78,7 +80,7 @@ async function save(req,me,id){
 }
 
 async function api(req,url,me,ip){
- const [,,what,id]=url.pathname.split('/'),m=req.method,need=()=>{if(!me)throw fail(401,'Avval kiring.')};
+ const [,,what,id]=url.pathname.split('/'),m=req.method,need=()=>{if(!me)throw fail(401,'Avval kiring.')},admin=()=>{need();if(!me.mod)throw fail(403,'Bu sahifa faqat admin uchun.')};
  if(m!='GET'&&req.headers.origin&&URL.parse(req.headers.origin)?.host!==req.headers.host)throw fail(403,'Soʻrov boshqa saytdan keldi.');
  if(what=='me'&&m=='GET')return[profile(me)||null];
  if((what=='register'||what=='login')&&m=='POST'){
@@ -87,7 +89,7 @@ async function api(req,url,me,ip){
   if(p.length<8||p.length>200)throw fail(422,'Parol kamida 8 ta belgidan iborat boʻlsin.');
   limit(what+':'+ip,30,9e5);limit(what+':'+t,15,9e5);
   let u=one('SELECT * FROM users WHERE phone=?',t);
-  if(what=='login'){if(!u||!await same(p,u.pass))throw fail(401,'Telefon raqami yoki parol notoʻgʻri.')}
+  if(what=='login'){if(!u||!await same(p,u.pass))throw fail(401,'Telefon raqami yoki parol notoʻgʻri.');if(one('SELECT 1 FROM blocked WHERE user=?',u.id))throw fail(403,'Hisobingiz bloklangan. Xato deb hisoblasangiz, sayt ma’muriga murojaat qiling.')}
   else{
    const h=await hash(p);
    if(u||!run('INSERT INTO users(phone,pass) VALUES(?,?) ON CONFLICT DO NOTHING',t,h).changes)throw fail(409,'Bu raqam roʻyxatdan oʻtgan. Kirish tugmasini bosing.');
@@ -98,23 +100,37 @@ async function api(req,url,me,ip){
  if(what=='logout'&&m=='POST'){run('DELETE FROM sessions WHERE id=?',sha(token(req)));return[{},cookie('',0)]}
  if(what=='ads'&&!id&&m=='GET')return[search(url.searchParams)];
  if(what=='mine'&&m=='GET'){need();return[{ads:all('SELECT * FROM ads WHERE user=? ORDER BY at DESC',me.id).map(card)}]}
- if(what=='saved'&&m=='GET'){need();return[{ads:all('SELECT ads.* FROM ads JOIN favs ON favs.ad=ads.id WHERE favs.user=? ORDER BY at DESC',me.id).map(card)}]}
+ if(what=='saved'&&m=='GET'){need();return[{ads:all('SELECT ads.* FROM ads JOIN favs ON favs.ad=ads.id WHERE favs.user=? AND ads.user NOT IN (SELECT user FROM blocked) ORDER BY at DESC',me.id).map(card)}]}
  if(what=='photos'&&m=='POST'){
   need();limit('ph:'+me.id,150,DAY);const b=await body(req,3e6),x=randomUUID();
   if(b.length<4||b.readUIntBE(0,3)!==0xffd8ff)throw fail(422,'Faqat JPG rasm qabul qilinadi.');
   await writeFile(`${DATA}/photos/${x}.jpg`,b);run('INSERT INTO photos(id,user,at) VALUES(?,?,?)',x,me.id,Date.now());return[{id:x}];
  }
  if(what=='ads'&&!id&&m=='POST'){need();return[await save(req,me)]}
- const ad=id&&one('SELECT * FROM ads WHERE id=?',id);
- if((what=='ads'||what=='favs')&&id&&!ad)throw fail(404,'Bu e’lon topilmadi.');
+ if(what=='reports'&&!id&&m=='GET'){admin();return[{ads:all('SELECT ads.*,COUNT(*) k FROM reports JOIN ads ON ads.id=reports.ad GROUP BY ads.id ORDER BY k DESC,MAX(reports.at) DESC LIMIT 100').map(a=>({...card(a),k:a.k})),blocked:all('SELECT id,phone,(SELECT COUNT(*) FROM ads WHERE ads.user=users.id) n FROM users JOIN blocked ON blocked.user=users.id ORDER BY blocked.at DESC')}]}
+ if(what=='blocks'&&id&&(m=='PUT'||m=='DELETE')){
+  admin();const u=one('SELECT * FROM users WHERE id=?',num(id));if(!u)throw fail(404,'Foydalanuvchi topilmadi.');if(u.mod)throw fail(403,'Adminni bloklab boʻlmaydi.');
+  if(m=='DELETE')run('DELETE FROM blocked WHERE user=?',u.id);
+  else tx(()=>{run('INSERT OR IGNORE INTO blocked VALUES(?,?)',u.id,Date.now());run('DELETE FROM reports WHERE ad IN (SELECT id FROM ads WHERE user=?)',u.id)});
+  return[{}];
+ }
+ let ad=id&&one('SELECT ads.*,EXISTS(SELECT 1 FROM blocked WHERE blocked.user=ads.user) off FROM ads WHERE id=?',id);
+ if(ad?.off&&!me?.mod)ad=null;
+ if(['ads','favs','reports'].includes(what)&&id&&!ad)throw fail(404,'Bu e’lon topilmadi.');
  if(what=='ads'&&ad){
   const my=ad.user===me?.id;
-  if(m=='GET')return[{...card(ad),ph:JSON.parse(ad.ph),d:ad.d,n:ad.n,tel:ad.tel,my}];
+  if(m=='GET')return[{...card(ad),ph:JSON.parse(ad.ph),d:ad.d,n:ad.n,tel:ad.tel,my,...(me?.mod?{user:ad.user,off:!!ad.off,why:all('SELECT why,COUNT(*) n FROM reports WHERE ad=? GROUP BY why ORDER BY n DESC',id)}:{})}];
   need();if(!my&&!(me.mod&&m=='DELETE'))throw fail(403,'Bu e’lon sizniki emas.');
   if(m=='PUT')return[await save(req,me,id)];
   if(m=='DELETE'){tx(()=>{run('UPDATE photos SET ad=NULL,at=0 WHERE ad=?',id);run('DELETE FROM ads WHERE id=?',id)});await sweep();return[{}]}
  }
  if(what=='favs'&&ad&&(m=='PUT'||m=='DELETE')){need();run(m=='PUT'?'INSERT OR IGNORE INTO favs VALUES(?,?)':'DELETE FROM favs WHERE user=? AND ad=?',me.id,id);return[{}]}
+ if(what=='reports'&&ad&&m=='PUT'){
+  need();if(ad.user===me.id)throw fail(403,'Oʻz e’loningizga shikoyat qilib boʻlmaydi.');
+  const {why}=await json(req);if(!WHY.includes(why))throw fail(422,'Sababni tanlang.');limit('rep:'+me.id,30,DAY);
+  run('INSERT INTO reports VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET why=excluded.why,at=excluded.at',id,me.id,why,Date.now());return[{}];
+ }
+ if(what=='reports'&&ad&&m=='DELETE'){admin();run('DELETE FROM reports WHERE ad=?',id);return[{}]}
  throw fail(404,'Topilmadi.');
 }
 
@@ -133,7 +149,7 @@ http.createServer(async(req,res)=>{
   if(ph){const b=await readFile(`${DATA}/photos/${ph[1]}.jpg`).catch(()=>null);if(!b)throw fail(404,'Topilmadi.');return send(200,b,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=31536000, immutable'})}
   if(!url.pathname.startsWith('/api/'))throw fail(404,'Topilmadi.');
   const ip=TRUST_PROXY&&req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
-  const me=one('SELECT users.* FROM sessions JOIN users ON users.id=sessions.user WHERE sessions.id=? AND exp>?',sha(token(req)),Date.now());
+  const me=one('SELECT users.* FROM sessions JOIN users ON users.id=sessions.user WHERE sessions.id=? AND exp>? AND users.id NOT IN (SELECT user FROM blocked)',sha(token(req)),Date.now());
   const [out,h]=await api(req,url,me,ip);
   send(200,JSON.stringify(out),{'Content-Type':'application/json','Cache-Control':'no-store',...h});
  }catch(e){

@@ -1,4 +1,4 @@
-import {REG,check,num} from './shared.mjs';
+import {REG,WHY,check,num} from './shared.mjs';
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const P='#b0163f',D='#7c0c2b',A='#ffb36b',B='#2743c9',N='#16288a',W='#fffaf5',K='#2a0a14';
@@ -21,7 +21,7 @@ const MON=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentab
 const when=ms=>{const d=new Date(ms),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return ago<1?'Bugun '+h:ago<2?'Kecha '+h:d.getDate()+'-'+MON[d.getMonth()]+(d.getFullYear()==n.getFullYear()?'':' '+d.getFullYear())};
 
 let me=null,cat='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',joining=false,ad=null;
-const F=['t','c','r','p','d','n','tel'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login'];
+const F=['t','c','r','p','d','n','tel'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login','reports'];
 const put=(el,h)=>{if(el._h===h)return;el._h=h;el.innerHTML=h};
 const say=m=>{$('toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',4000)};
 async function api(path,method='GET',data){
@@ -37,7 +37,7 @@ const oops=e=>note('other','Ochib boʻlmadi',esc(e.message),'<button class="plai
 const faved=id=>!!me?.favs.includes(id);
 const heart=a=>`<button class="heart" data-fav="${a.id}" aria-pressed="${faved(a.id)}" aria-label="Saqlash: ${esc(a.t)}"><svg viewBox="0 0 24 24"><path d="M12 20S3 14.500 3 8.500A4.800 4.800 0 0 1 12 6a4.800 4.800 0 0 1 9 2.500C21 14.500 12 20 12 20z"/></svg></button>`;
 const src=id=>`/photo/${esc(id)}.jpg`;
-const card=a=>`<li data-id="${a.id}"><a href="#ad-${a.id}"><span class="pic">${a.ph[0]?`<img src="${src(a.ph[0])}" alt="" loading="lazy">`:draw(a.c)}</span><b>${price(a.p)}</b><span class="t">${esc(a.t)}</span><small>${a.r}<br>${when(a.at)}</small></a>${heart(a)}</li>`;
+const card=(a,extra)=>`<li data-id="${a.id}"><a href="#ad-${a.id}"><span class="pic">${a.ph[0]?`<img src="${src(a.ph[0])}" alt="" loading="lazy">`:draw(a.c)}</span><b>${price(a.p)}</b><span class="t">${esc(a.t)}</span><small>${extra||a.r}<br>${when(a.at)}</small></a>${heart(a)}</li>`;
 
 // Every load takes a number; an answer that is no longer the newest is dropped.
 async function home(more){
@@ -52,35 +52,43 @@ async function home(more){
   put($('none'),x.ads.length?'':on?note('other','Bunday e’lon topilmadi','Boshqa soʻz yozib koʻring yoki filtrlarni tozalang.'):note('other','Rasta hozircha boʻsh','Birinchi e’lonni siz joylang: nomi, narxi, rasmi va telefon raqamingiz yetarli.',SELL));
  }catch(e){if(my!=seq)return;if(more)return say(e.message);list=null;$('grid')._h=$('grid').innerHTML=$('count').textContent='';$('more').hidden=true;put($('none'),oops(e))}
 }
-const paint=()=>{put($('grid'),list.ads.map(card).join(''));$('count').textContent=list.total?list.total+' ta e’lon':'';$('more').hidden=list.ads.length>=list.total};
+const paint=()=>{put($('grid'),list.ads.map(a=>card(a)).join(''));$('count').textContent=list.total?list.total+' ta e’lon':'';$('more').hidden=list.ads.length>=list.total};
 const paintAd=()=>{const a=ad;put($('ad'),`<div><div class="gal" id="gal" tabindex="0" aria-label="Rasmlar">${a.ph.map((i,n)=>`<img src="${src(i)}" alt="${esc(a.t)}, ${n+1}-rasm">`).join('')||`<span class="pic">${draw(a.c)}</span>`}</div>${a.ph.length>1?`<div class="row" style="margin-top:10px"><button class="plain" data-go="-1">Oldingi rasm</button><button class="plain" data-go="1">Keyingi rasm</button></div>`:''}</div>
  <div><p class="price">${price(a.p)}</p><h2>${esc(a.t)}</h2><p><small>${CATS[a.c][0]}, ${a.r}<br>${when(a.at)}</small></p>
  <div class="call"><p>${esc(a.n)}</p><a class="tel" href="tel:+${a.tel}">${phone(a.tel)}</a><br><button class="plain" data-copy="+${a.tel}">Raqamni nusxalash</button></div>
  <p class="desc">${esc(a.d)}</p><p><small>Mahsulotni koʻrmasdan oldindan pul oʻtkazmang.</small></p>
- <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}</div></div>`)};
+ <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}${a.my||me?.mod?'':'<button class="plain" data-rep="1">Shikoyat qilish</button>'}</div>${me?.mod&&!a.my?`<div class="mod"><p>${a.off?'Sotuvchi bloklangan, e’lonni faqat siz koʻryapsiz.':a.why?.length?'Shikoyatlar: '+a.why.map(w=>`${w.why} (${w.n})`).join(', '):'Shikoyat yoʻq.'}</p><div class="row">${a.why?.length?'<button class="plain" data-ok="1">Shikoyatlarni yopish</button>':''}${a.off?`<button class="plain" data-free="${a.user}">Blokdan chiqarish</button>`:'<button class="plain del" data-block="1">Sotuvchini bloklash</button>'}</div></div>`:''}</div>`)};
 async function one(){
  const id=location.hash.slice(4),my=++seq;if(ad?.id!=id)put($('ad'),WAIT);
  try{const a=await api('ads/'+encodeURIComponent(id));if(my!=seq)return;ad=a;paintAd()}
  catch(e){if(my==seq){ad=null;put($('ad'),e.status==404?note('other','Bu e’lon topilmadi','Sotuvchi uni oʻchirgan boʻlishi mumkin.'):oops(e))}}
 }
+async function reports(){
+ const my=++seq;put($('g-reports'),'');put($('blocked'),'');put($('n-reports'),WAIT);
+ try{const x=await api('reports');if(my!=seq)return;me.reports=x.ads.length;
+  put($('g-reports'),x.ads.map(a=>card(a,a.k+' ta shikoyat')).join(''));put($('n-reports'),x.ads.length?'':note('work','Shikoyat yoʻq','Yangi shikoyat tushsa, e’lon shu yerda chiqadi.'));
+  put($('blocked'),x.blocked.length?'<h2>Bloklangan sotuvchilar</h2>'+x.blocked.map(u=>`<div class="row"><span>${phone(u.phone)}, ${u.n} ta e’lon</span><button class="plain" data-free="${u.id}">Blokdan chiqarish</button></div>`).join(''):'')
+ }catch(e){if(my==seq)put($('n-reports'),oops(e))}
+}
 async function shelf(k,empty){
  const my=++seq;put($('g-'+k),'');put($('n-'+k),WAIT);
- try{const x=await api(k);if(my!=seq)return;put($('g-'+k),x.ads.map(card).join(''));put($('n-'+k),x.ads.length?'':empty)}catch(e){if(my==seq)put($('n-'+k),oops(e))}
+ try{const x=await api(k);if(my!=seq)return;put($('g-'+k),x.ads.map(a=>card(a)).join(''));put($('n-'+k),x.ads.length?'':empty)}catch(e){if(my==seq)put($('n-'+k),oops(e))}
 }
 function show(){
  if(view=='home')list?paint():home();
  if(view=='ad')one();
  if(view=='saved')shelf('saved',note('house','Hali hech narsa saqlanmagan','Yoqqan e’londagi yurakchani bosing, u shu yerda turadi.'));
- if(view=='mine'){$('who').textContent=phone(me.phone);shelf('mine',note('work','Sizda hali e’lon yoʻq','Joylagan e’lonlaringiz shu yerda chiqadi, ularni tahrirlash va oʻchirish mumkin.',SELL))}
+ if(view=='reports')reports();
+ if(view=='mine'){$('adm').hidden=!me.mod;$('adm').textContent=`Shikoyatlar (${me.reports})`;$('who').textContent=phone(me.phone);shelf('mine',note('work','Sizda hali e’lon yoʻq','Joylagan e’lonlaringiz shu yerda chiqadi, ularni tahrirlash va oʻchirish mumkin.',SELL))}
  if(view=='sell'&&!edit){$('s-n').value||=me.n;$('s-tel').value||=phone(me.phone)}
 }
 function route(){
  const h=location.hash.slice(1),v=h.startsWith('ad-')?'ad':VIEWS.includes(h)&&h!='ad'?h:'home';
- if(['saved','mine','sell'].includes(v)&&!me){next=v;return location.replace('#login')}
+ if(['saved','mine','sell','reports'].includes(v)&&!me){next=v;return location.replace('#login')}
  if(v=='login'&&me)return location.replace('#home');
  if(view=='home'&&v!='home')homeY=scrollY;
  view=v;for(const x of VIEWS)$('v-'+x).hidden=x!=v;
- const tab=v=='login'?next:v;document.querySelectorAll('nav a').forEach(a=>a.hash=='#'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ const tab=v=='login'?next:v=='reports'?'mine':v;document.querySelectorAll('nav a').forEach(a=>a.hash=='#'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
  show();scrollTo(0,v=='home'?homeY:0);
 }
 
@@ -113,7 +121,7 @@ $('login').onsubmit=async ev=>{ev.preventDefault();$('l-go').disabled=true;$('e-
  $('l-go').disabled=false};
 $('out').onclick=async()=>{try{await api('logout','POST');me=null;list=null;fill();location.hash='home'}catch(e){say(e.message)}};
 
-const ask=t=>new Promise(y=>{const d=$('ask');$('ask-t').textContent=t;d.returnValue='';$('ask-y').onclick=()=>d.close('y');$('ask-n').onclick=()=>d.close();d.onclose=()=>y(d.returnValue=='y');d.showModal();$('ask-n').focus()});
+const ask=(t,yes='Oʻchirish')=>new Promise(y=>{const d=$('ask');$('ask-t').textContent=t;$('ask-y').textContent=yes;d.returnValue='';$('ask-y').onclick=()=>d.close('y');$('ask-n').onclick=()=>d.close();d.onclose=()=>y(d.returnValue=='y');d.showModal();$('ask-n').focus()});
 addEventListener('click',async ev=>{
  const b=ev.target.closest('button,a');if(!b)return;const s=b.dataset;
  if(b.hash=='#sell'&&edit)fill();
@@ -129,9 +137,18 @@ addEventListener('click',async ev=>{
   const on=!faved(s.fav);b.disabled=true;
   try{await api('favs/'+s.fav,on?'PUT':'DELETE');me.favs=on?[...me.favs,s.fav]:me.favs.filter(x=>x!=s.fav);b.setAttribute('aria-pressed',on);if(!b.classList.contains('heart'))b.textContent=on?'Saqlangandan olish':'Saqlash'}catch(e){say(e.message)}
   b.disabled=false}
+ if(s.rep){if(!me)return toLogin(location.hash.slice(1));$('rep-f').reset();$('rep-e').textContent='';$('rep').showModal()}
+ if(s.ok)try{await api('reports/'+ad.id,'DELETE');say('Shikoyatlar yopildi.');one()}catch(e){say(e.message)}
+ if(s.block&&await ask('Sotuvchi bloklansinmi? U hisobiga kira olmaydi va barcha e’lonlari yashiriladi. Keyin blokdan chiqarish mumkin.','Bloklash'))try{await api('blocks/'+ad.user,'PUT');list=null;say('Sotuvchi bloklandi.');one()}catch(e){say(e.message)}
+ if(s.free)try{await api('blocks/'+s.free,'DELETE');list=null;say('Sotuvchi blokdan chiqarildi.');show()}catch(e){say(e.message)}
  if(s.del){const a=ad;if(!await ask(`«${a.t}» e’loni butunlay oʻchirilsinmi?`))return;
   try{await api('ads/'+a.id,'DELETE');list=null;say('E’lon oʻchirildi.');location.hash=a.my?'mine':'home'}catch(e){say(e.message)}}
 });
+$('rep-l').innerHTML=WHY.map(w=>`<label><input type="radio" name="why" value="${w}">${w}</label>`).join('');
+$('rep-l').onchange=()=>$('rep-e').textContent='';
+$('rep-n').onclick=()=>$('rep').close();
+$('rep-f').onsubmit=async ev=>{ev.preventDefault();const why=new FormData(ev.target).get('why');if(!why)return $('rep-e').textContent='Sababni tanlang.';
+ $('rep-y').disabled=true;try{await api('reports/'+ad.id,'PUT',{why});$('rep').close();say('Shikoyatingiz yuborildi.')}catch(e){if(e.status==401)$('rep').close();$('rep-e').textContent=e.message}$('rep-y').disabled=false};
 $('more').onclick=()=>home(true);
 $('clear').onclick=()=>{cat='';for(const i of['q','f-r','f-min','f-max'])$(i).value='';home()};
 let typing;

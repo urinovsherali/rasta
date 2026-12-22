@@ -1,6 +1,7 @@
 // Rules used by both the server and the browser, so a form error reads the same in both.
 export const CATS=['auto','home','tech','house','wear','kids','pets','work','other'];
 export const REG=['Toshkent shahri','Toshkent viloyati','Andijon','Buxoro','Fargʻona','Jizzax','Namangan','Navoiy','Qashqadaryo','Qoraqalpogʻiston','Samarqand','Sirdaryo','Surxondaryo','Xorazm'];
+export const WHY=['Firibgarlik','Taqiqlangan mahsulot','Haqorat yoki nomaqbul rasm','Notoʻgʻri ma’lumot','Allaqachon sotilgan'];
 export const num=s=>{const d=String(s).replace(/\D/g,'');return d?+d:null};
 export const tel=s=>{const d=s.replace(/\D/g,''),t=d.length==9?'998'+d:d;return /^998\d{9}$/.test(t)?t:''};
 export const fold=s=>s.toLowerCase().replace(/[ʻ\u02bc‘’'`]/g,'');

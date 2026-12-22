@@ -89,6 +89,11 @@ textarea.box{min-height:150px;resize:vertical}
 #file:focus-visible+#thumbs #add{outline:3px solid var(--link);outline-offset:2px}
 dialog{border:0;border-radius:8px;background:var(--bg);color:var(--ink);padding:24px;max-width:min(400px,calc(100vw - 32px))}
 dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
+#rep form{margin:0}fieldset{border:0;padding:0;margin:0}legend{padding:0;margin-bottom:6px}
+#rep label{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-weight:400;cursor:pointer}#rep input{width:20px;height:20px;accent-color:var(--link);flex:none}
+a.plain{color:inherit;text-decoration:none;display:inline-block}
+.mod{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}.mod p{margin:0 0 12px}
+#blocked h2{margin:40px 0 8px}#blocked .row{padding:10px 0;border-top:1px solid var(--line)}#blocked .row span{margin-right:auto}
 #toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#2a0a14;color:#fff;border-radius:8px;padding:12px 18px;width:max-content;max-width:calc(100vw - 32px);z-index:5}
 #toast:empty{display:none}
 @media(max-width:760px){
@@ -132,7 +137,7 @@ dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
 
 <main class="in" id="v-ad" hidden><a href="#home">Barcha e’lonlar</a><article id="ad"></article></main>
 <main class="in" id="v-saved" hidden><h2>Saqlangan e’lonlar</h2><br><ul class="grid" id="g-saved"></ul><div id="n-saved"></div></main>
-<main class="in" id="v-mine" hidden><div class="row"><h2>Mening e’lonlarim</h2><small id="who"></small><button class="plain" id="out">Chiqish</button></div><br><ul class="grid" id="g-mine"></ul><div id="n-mine"></div></main>
+<main class="in" id="v-mine" hidden><div class="row"><h2>Mening e’lonlarim</h2><small id="who"></small><a class="plain" href="#reports" id="adm" hidden></a><button class="plain" id="out">Chiqish</button></div><br><ul class="grid" id="g-mine"></ul><div id="n-mine"></div></main>
 
 <main class="in" id="v-sell" hidden>
  <h2 id="formhead">Yangi e’lon</h2>
@@ -150,6 +155,8 @@ dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
  </form>
 </main>
 
+<main class="in" id="v-reports" hidden><h2>Shikoyatlar</h2><br><ul class="grid" id="g-reports"></ul><div id="n-reports"></div><div id="blocked"></div></main>
+
 <main class="in" id="v-login" hidden>
  <h2 id="loginhead">Kirish</h2>
  <form id="login" novalidate>
@@ -161,6 +168,7 @@ dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
 </main>
 
 <dialog id="ask" aria-labelledby="ask-t"><p id="ask-t"></p><div class="row"><button class="plain del" id="ask-y">Oʻchirish</button><button class="plain" id="ask-n">Bekor qilish</button></div></dialog>
+<dialog id="rep" aria-labelledby="rep-h"><form id="rep-f" method="dialog"><h2 id="rep-h">Shikoyat qilish</h2><fieldset><legend>Bu e’londa nima notoʻgʻri?</legend><div id="rep-l"></div></fieldset><p class="err" id="rep-e" role="alert"></p><div class="row"><button class="cta" id="rep-y">Yuborish</button><button class="plain" type="button" id="rep-n">Bekor qilish</button></div></form></dialog>
 <div id="toast" role="status"></div>
 
 <script type="module" src="app.mjs"></script>
