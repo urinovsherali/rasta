@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {SUB} from './shared.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3912,shots=process.argv[2],U='http://localhost:'+PORT;
 const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998905550000',ADMIN_PASSWORD:'juda-uzun-parol'},stdio:['ignore','pipe','inherit']});
@@ -19,8 +20,8 @@ try{
  // Posting asks for an account first, then returns to the form
  await p.click('nav .cta');await seen('#v-login:not([hidden])');await snap('signin');await p.click('#l-sw');await p.fill('#l-tel','90 555 01 01');await p.click('#l-send');await p.fill('#l-c',await smsTo('998905550101'));await p.fill('#l-p','parol-ann-1');await snap('login');await p.click('#l-go');
  await seen('#form');assert.equal(await p.locator('#s-who').textContent(),'+998 90 555 01 01');
- await p.click('#send');assert.equal(await p.locator('#form .err:not(:empty)').count(),5);
- await p.fill('#s-t','Toʻy <b>koʻylagi</b>');await p.selectOption('#s-c','wear');await p.selectOption('#s-r','Samarqand');await p.fill('#s-p','1500000');await p.fill('#s-d','Bir marta kiyilgan, 46 oʻlcham.');await p.fill('#s-n','Sinov');
+ await p.click('#send');assert.equal(await p.locator('#form .err:not(:empty)').count(),6);
+ await p.fill('#s-t','Toʻy <b>koʻylagi</b>');await p.selectOption('#s-c','wear');await p.selectOption('#s-sc','Toʻy liboslari');await p.selectOption('#s-nw','used');await p.selectOption('#s-r','Samarqand');await p.fill('#s-p','1500000');await p.fill('#s-d','Bir marta kiyilgan, 46 oʻlcham.');await p.fill('#s-n','Sinov');
  const png=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=1600;c.height=1200;const x=c.getContext('2d');x.fillStyle='#2743c9';x.fillRect(0,0,1600,1200);x.fillStyle='#ffc796';x.fillRect(500,200,600,1000);return c.toDataURL().split(',')[1]});
  await p.setInputFiles('#file',[1,2].map(n=>({name:n+'.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})));await p.locator('#thumbs img').nth(1).waitFor();
  await p.click('#send');await seen('#ad .price');assert.equal(await p.locator('#ad h2 b').count(),0,'markup in a title stays text');
@@ -39,19 +40,21 @@ try{
  await m.click('#g-reports a');await m.locator('text=Shikoyatlar: Firibgarlik (1)').waitFor();assert.equal(await m.locator('[data-rep]').count(),0);if(shots)await m.screenshot({path:shots+'/mod.png'});await m.click('[data-block]');await m.click('#ask-n');await m.click('[data-block]');await m.click('#ask-y');await m.locator('#ad [data-free]').waitFor();
  await g.click('nav a[href="#home"]');await g.locator('text=Rasta hozircha boʻsh').waitFor();
  await m.click('nav a[href="#mine"]');await m.click('#adm');await m.locator('#blocked .row').waitFor();if(shots)await m.screenshot({path:shots+'/blocked.png'});await m.click('#blocked [data-free]');await m.locator('#blocked .row').waitFor({state:'detached'});
- const jar=(await g.context().cookies()).map(c=>c.name+'='+c.value).join();for(let i=0;i<19;i++)await fetch(U+'/api/ads',{method:'POST',headers:{cookie:jar},body:JSON.stringify({t:'Sinov buyumi '+i,c:['auto','home','tech','house','kids','pets','work','other'][i%8],r:'Jizzax',p:String(i*125000),d:'Sinov uchun tavsif matni.',n:'Sinov',tel:'905550102',ph:[]})});
+ const jar=(await g.context().cookies()).map(c=>c.name+'='+c.value).join();for(let i=0;i<19;i++)await fetch(U+'/api/ads',{method:'POST',headers:{cookie:jar},body:JSON.stringify({t:'Sinov buyumi '+i,c:['auto','home','tech','house','kids','pets','work','other'][i%8],sc:SUB[['auto','home','tech','house','kids','pets','work','other'][i%8]][i%5],nw:['new','used',''][i%3],r:'Jizzax',p:String(i*125000),d:'Sinov uchun tavsif matni.',n:'Sinov',tel:'905550102',ph:[]})});
  // Search and filters
- await p.click('nav a[href="#home"]');await seen('text=20 ta e’lon');await snap('home');
+ await p.click('nav a[href="#home"]');await seen('text=20 ta e’lon');assert.equal(await p.locator('#cats svg').evaluateAll(x=>new Set(x.map(e=>e.getBoundingClientRect().top)).size),1,'category drawings stand in one row');await snap('home');
  await p.fill('#q',"to'y");await grid(['Toʻy <b>koʻylagi</b>']);await p.click('#clear');await seen('text=20 ta e’lon');
  await p.click('[data-c=auto]');await grid(['Sinov buyumi 16','Sinov buyumi 8','Sinov buyumi 0']);await p.selectOption('#f-s','low');await grid(['Sinov buyumi 0','Sinov buyumi 8','Sinov buyumi 16']);
+ await p.click(`[data-sc="${SUB.auto[3]}"]`);await grid(['Sinov buyumi 8']);await seen('#head',{hasText:SUB.auto[3]});assert.equal(await p.locator('#subs [aria-pressed=true]').evaluate(b=>getComputedStyle(b).backgroundColor),'rgb(163, 18, 58)','white text on the chosen section stays readable under the pointer');await snap('section');
+ await p.click('#grid a');await seen('.crumbs');await p.click('[data-to="auto|"]');await grid(['Sinov buyumi 0','Sinov buyumi 8','Sinov buyumi 16']);await p.selectOption('#f-n','new');await grid(['Sinov buyumi 0']);
  await p.fill('#q','yoʻq narsa');await seen('text=Bunday e’lon topilmadi');await p.click('#clear');
  // Edit, cancel delete, delete, log out
- await p.click('nav a[href="#mine"]');await p.click('#g-mine a');await p.click('[data-edit]');assert.equal(await p.locator('#thumbs img').count(),2);
+ await p.click('nav a[href="#mine"]');await p.click('#g-mine a');await p.click('[data-edit]');assert.equal(await p.inputValue('#s-sc'),'Toʻy liboslari');assert.equal(await p.locator('#thumbs img').count(),2);
  await p.click('[data-rm="0"]');await p.fill('#s-p','');await p.click('#send');await seen('#ad .price',{hasText:'Kelishiladi'});assert.equal(await p.locator('#gal img').count(),1);
  await p.click('[data-del]');await p.click('#ask-n');await p.click('[data-del]');await p.click('#ask-y');await seen('text=Sizda hali e’lon yoʻq');
  await p.click('#out');await seen('#v-home:not([hidden])');await p.click('nav a[href="#mine"]');await seen('#v-login:not([hidden])');assert.equal(await p.locator('#loginhead').textContent(),'Kirish');await p.click('#l-fg');await seen('text=Yangi parol');await snap('reset');await p.click('#l-sw');
  // Nothing overflows on small screens
  for(const [n,w,dark] of [['phone',360],['pane-dark',720,1]]){await p.setViewportSize({width:w,height:800});await p.emulateMedia({colorScheme:dark?'dark':'light'});
-  for(const h of ['home','login']){await p.evaluate(h=>{location.hash=h},h);await seen(`#v-${h}:not([hidden])`);await p.waitForTimeout(200);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${h} fits ${w}px`);await snap(n+'-'+h)}}
+  for(const h of ['home','login','ad']){if(h=='ad'){await p.evaluate(()=>{location.hash='home'});await p.click('#grid a')}else await p.evaluate(h=>{location.hash=h},h);await seen(`#v-${h}:not([hidden])`);await p.waitForTimeout(200);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${h} fits ${w}px`);if(h=='ad')assert.ok((await p.locator('#ad .price').boundingBox()).y<(await p.locator('#ad .about').boundingBox()).y,'price comes before the description');await snap(n+'-'+h)}}
  assert.deepEqual(errors,[]);console.log('ui ok');
 }finally{await b?.close();srv.kill();rmSync(DATA,{recursive:true,force:true})}

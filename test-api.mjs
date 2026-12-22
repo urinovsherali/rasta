@@ -5,6 +5,7 @@ import http from 'node:http';
 import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
+import {SUB} from './shared.mjs';
 const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3911,U='http://localhost:'+PORT;let srv;
 // Stands in for Eskiz: same paths, form fields and Bearer token; the first token it gives is already expired.
 const sent=[];let logins=0,down=false;
@@ -16,7 +17,7 @@ const eskiz=http.createServer(async(q,r)=>{let b='';for await(const x of q)b+=x;
 const start=()=>new Promise((ok,no)=>{srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998 90 555 00 00',ADMIN_PASSWORD:'juda-uzun-parol',ESKIZ_EMAIL:'a@b.uz',ESKIZ_PASSWORD:'kalit',ESKIZ_URL:'http://localhost:3913/api'},stdio:['ignore','pipe','inherit']});srv.stdout.once('data',ok);srv.once('exit',c=>no(Error('server exit '+c)))});
 const stop=()=>new Promise(ok=>{srv.removeAllListeners('exit');srv.once('exit',ok);srv.kill()});
 const call=(ck,h={})=>async(path,method='GET',data)=>{const r=await fetch(U+path,{method,headers:{cookie:ck.v||'',...h},body:data instanceof Uint8Array?data:data&&JSON.stringify(data)}),c=r.headers.getSetCookie()[0];if(c){ck.raw=c;ck.v=c.split(';')[0]}return{s:r.status,h:r.headers,b:r.headers.get('content-type')?.includes('json')?await r.json():null}};
-const ad=(o={})=>({t:'Bolalar velosipedi',c:'kids',r:'Buxoro',p:'900 000',d:'Deyarli yangi, 5–7 yosh.',n:'Sotuvchi',ph:[],...o});
+const ad=(o={})=>({t:'Bolalar velosipedi',c:'kids',sc:SUB[o.c||'kids'][0],nw:'',r:'Buxoro',p:'900 000',d:'Deyarli yangi, 5–7 yosh.',n:'Sotuvchi',ph:[],...o});
 try{
  await start();
  const ck={},ann=call(ck),bob=call({}),admin=call({}),guest=call({});
@@ -49,14 +50,15 @@ try{
  const bad=await ann('/api/ads','POST',ad({r:'Rishton',t:'a'}));assert.equal(bad.s,422);assert.ok(bad.b.fields.r&&bad.b.fields.t&&!bad.b.fields.d);
  assert.equal((await call(ck,{origin:'https://yomon.example'})('/api/ads','POST',ad())).s,403);
  const id=(await ann('/api/ads','POST',ad({ph:[ph],tel:'905559999'}))).b.id;
- await ann('/api/ads','POST',ad({t:'Qoʻy, 100% hisori',c:'pets',p:''}));await bob('/api/ads','POST',ad({t:'Choynak',c:'house',p:'0',r:'Fargʻona'}));await bob('/api/ads','POST',ad({t:'Nexia 3',c:'auto',p:'95000000'}));
+ await ann('/api/ads','POST',ad({t:'Qoʻy, 100% hisori',c:'pets',p:''}));await bob('/api/ads','POST',ad({t:'Choynak',c:'house',p:'0',r:'Fargʻona'}));await bob('/api/ads','POST',ad({t:'Nexia 3',c:'auto',nw:'used',p:'95000000'}));
+ assert.ok((await ann('/api/ads','POST',ad({sc:'Kvartiralar'}))).b.fields.sc,'a section of another category');assert.equal((await ann('/api/ads','POST',ad({c:'constructor'}))).s,422);assert.ok((await ann('/api/ads','POST',ad({nw:'eski'}))).b.fields.nw);
  // What strangers see
  const one=await guest('/api/ads/'+id);assert.equal(one.b.p,900000);assert.equal(one.b.tel,'998905550101','the number shown is the verified one');assert.equal(one.b.my,false);assert.ok(!('user' in one.b));
  const list=(await guest('/api/ads')).b;assert.equal(list.total,4);assert.ok(list.ads.every(a=>!('tel' in a)),'phones are not in the list');
  const q=async s=>(await guest('/api/ads?'+new URLSearchParams(s))).b.ads.map(a=>a.t);
  assert.deepEqual(await q({q:"qo'y"}),['Qoʻy, 100% hisori']);assert.deepEqual(await q({q:'100%'}),['Qoʻy, 100% hisori']);assert.deepEqual(await q({q:"' OR 1=1 --"}),[]);
  assert.deepEqual(await q({s:'low'}),['Choynak','Bolalar velosipedi','Nexia 3','Qoʻy, 100% hisori']);assert.deepEqual(await q({s:'high',min:'1'}),['Nexia 3','Bolalar velosipedi']);
- assert.deepEqual(await q({c:'auto',r:'Buxoro'}),['Nexia 3']);assert.deepEqual(await q({s:'low',skip:3}),['Qoʻy, 100% hisori']);
+ assert.deepEqual(await q({c:'auto',r:'Buxoro'}),['Nexia 3']);assert.deepEqual(await q({nw:'used'}),['Nexia 3']);assert.deepEqual(await q({sc:SUB.house[0]}),['Choynak']);assert.deepEqual(await q({sc:SUB.house[1]}),[]);assert.deepEqual(await q({s:'low',skip:3}),['Qoʻy, 100% hisori']);
  // Ownership
  assert.equal((await bob('/api/ads/'+id,'PUT',ad())).s,403);assert.equal((await bob('/api/ads/'+id,'DELETE')).s,403);assert.equal((await admin('/api/ads/'+id,'PUT',ad())).s,403);
  // Editing swaps the photo and removes the old file
@@ -67,7 +69,7 @@ try{
  await bob('/api/favs/'+id,'PUT');assert.equal((await bob('/api/saved')).b.ads[0].t,'Velosiped');
  const stray=(await ann('/api/photos','POST',jpg)).b.id;await stop();
  const db=new DatabaseSync(DATA+'/rasta.db');db.prepare('UPDATE photos SET at=1 WHERE id=?').run(stray);
- assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('parol-ann-1'));db.close();await start();
+ assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('parol-ann-1'));db.exec('ALTER TABLE ads DROP COLUMN nw');db.close();await start();assert.equal((await guest('/api/ads')).b.ads[0].nw,'','an older database gets the new column');
  assert.equal((await ann('/api/mine')).b.ads.length,2);assert.deepEqual(readdirSync(DATA+'/photos'),[ph2+'.jpg']);
  // A forgotten password: a new code sets a new one and ends the old sessions; the admin's is only in .env
  const before={...ck};assert.equal((await ann('/api/register','POST',{phone:'905550101',password:'yangi-parol-2',code:await code('905550101')})).s,200);

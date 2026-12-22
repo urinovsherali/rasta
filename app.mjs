@@ -1,4 +1,4 @@
-import {REG,WHY,check,num} from './shared.mjs';
+import {REG,SUB,WHY,check,num} from './shared.mjs';
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const P='#b0163f',D='#7c0c2b',A='#ffb36b',B='#2743c9',N='#16288a',W='#fffaf5',K='#2a0a14';
@@ -20,8 +20,8 @@ const phone=t=>t.replace(/(\d{3})(\d\d)(\d{3})(\d\d)(\d\d)/,'+$1 $2 $3 $4 $5');
 const MON=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
 const when=ms=>{const d=new Date(ms),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return ago<1?'Bugun '+h:ago<2?'Kecha '+h:d.getDate()+'-'+MON[d.getMonth()]+(d.getFullYear()==n.getFullYear()?'':' '+d.getFullYear())};
 
-let me=null,cat='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',mode='login',ad=null;
-const F=['t','c','r','p','d','n'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login','reports'];
+let me=null,cat='',sub='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',mode='login',ad=null;
+const NEW={new:'Yangi',used:'Ishlatilgan'},F=['t','c','sc','r','nw','p','d','n'],S=['q','f-r','f-min','f-max','f-n','f-s'],VIEWS=['home','ad','saved','mine','sell','login','reports'];
 const put=(el,h)=>{if(el._h===h)return;el._h=h;el.innerHTML=h};
 const say=m=>{$('toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',4000)};
 async function api(path,method='GET',data){
@@ -37,13 +37,14 @@ const oops=e=>note('other','Ochib boʻlmadi',esc(e.message),'<button class="plai
 const faved=id=>!!me?.favs.includes(id);
 const heart=a=>`<button class="heart" data-fav="${a.id}" aria-pressed="${faved(a.id)}" aria-label="Saqlash: ${esc(a.t)}"><svg viewBox="0 0 24 24"><path d="M12 20S3 14.500 3 8.500A4.800 4.800 0 0 1 12 6a4.800 4.800 0 0 1 9 2.500C21 14.500 12 20 12 20z"/></svg></button>`;
 const src=id=>`/photo/${esc(id)}.jpg`;
-const card=(a,extra)=>`<li data-id="${a.id}"><a href="#ad-${a.id}"><span class="pic">${a.ph[0]?`<img src="${src(a.ph[0])}" alt="" loading="lazy">`:draw(a.c)}</span><b>${price(a.p)}</b><span class="t">${esc(a.t)}</span><small>${extra||a.r}<br>${when(a.at)}</small></a>${heart(a)}</li>`;
+const card=(a,extra)=>`<li data-id="${a.id}"><a href="#ad-${a.id}"><span class="pic">${a.ph[0]?`<img src="${src(a.ph[0])}" alt="" loading="lazy">`:draw(a.c)}</span><span class="txt"><span class="t">${esc(a.t)}</span><b>${price(a.p)}</b>${NEW[a.nw]?`<span class="tag">${NEW[a.nw]}</span>`:''}<small>${extra||a.r}<br>${when(a.at)}</small></span></a>${heart(a)}</li>`;
 
 // Every load takes a number; an answer that is no longer the newest is dropped.
 async function home(more){
- const f={q:$('q').value.trim(),c:cat,r:$('f-r').value,min:$('f-min').value,max:$('f-max').value,s:$('f-s').value},on=f.q||f.c||f.r||num(f.min)!==null||num(f.max)!==null,my=++seq;
+ const f={q:$('q').value.trim(),c:cat,sc:sub,nw:$('f-n').value,r:$('f-r').value,min:$('f-min').value,max:$('f-max').value,s:$('f-s').value},on=f.q||f.c||f.r||f.nw||num(f.min)!==null||num(f.max)!==null,my=++seq;
  document.querySelectorAll('#cats button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c==cat));
- $('head').textContent=cat?CATS[cat][0]:on?'Topilgan e’lonlar':'Yangi e’lonlar';$('clear').hidden=!on;
+ put($('subs'),cat?SUB[cat].map(x=>`<button data-sc="${x}">${x}</button>`).join(''):'');document.querySelectorAll('#subs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sc==sub));
+ $('head').textContent=sub||(cat?CATS[cat][0]:on?'Topilgan e’lonlar':'Yangi e’lonlar');$('clear').hidden=!on;
  if(!list)put($('none'),WAIT);
  try{
   const x=await api('ads?'+new URLSearchParams({...f,skip:more?list.ads.length:0}));if(my!=seq)return;
@@ -53,11 +54,13 @@ async function home(more){
  }catch(e){if(my!=seq)return;if(more)return say(e.message);list=null;$('grid')._h=$('grid').innerHTML=$('count').textContent='';$('more').hidden=true;put($('none'),oops(e))}
 }
 const paint=()=>{put($('grid'),list.ads.map(a=>card(a)).join(''));$('count').textContent=list.total?list.total+' ta e’lon':'';$('more').hidden=list.ads.length>=list.total};
-const paintAd=()=>{const a=ad;put($('ad'),`<div><div class="gal" id="gal" tabindex="0" aria-label="Rasmlar">${a.ph.map((i,n)=>`<img src="${src(i)}" alt="${esc(a.t)}, ${n+1}-rasm">`).join('')||`<span class="pic">${draw(a.c)}</span>`}</div>${a.ph.length>1?`<div class="row" style="margin-top:10px"><button class="plain" data-go="-1">Oldingi rasm</button><button class="plain" data-go="1">Keyingi rasm</button></div>`:''}</div>
- <div><p class="price">${price(a.p)}</p><h2>${esc(a.t)}</h2><p><small>${CATS[a.c][0]}, ${a.r}<br>${when(a.at)}</small></p>
- <div class="call"><p>${esc(a.n)}</p><a class="tel" href="tel:+${a.tel}">${phone(a.tel)}</a><br><button class="plain" data-copy="+${a.tel}">Raqamni nusxalash</button></div>
- <p class="desc">${esc(a.d)}</p><p><small>Mahsulotni koʻrmasdan oldindan pul oʻtkazmang.</small></p>
- <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}${a.my||me?.mod?'':'<button class="plain" data-rep="1">Shikoyat qilish</button>'}</div>${me?.mod&&!a.my?`<div class="mod"><p>${a.off?'Sotuvchi bloklangan, e’lonni faqat siz koʻryapsiz.':a.why?.length?'Shikoyatlar: '+a.why.map(w=>`${w.why} (${w.n})`).join(', '):'Shikoyat yoʻq.'}</p><div class="row">${a.why?.length?'<button class="plain" data-ok="1">Shikoyatlarni yopish</button>':''}${a.off?`<button class="plain" data-free="${a.user}">Blokdan chiqarish</button>`:'<button class="plain del" data-block="1">Sotuvchini bloklash</button>'}</div></div>`:''}</div>`)};
+const paintAd=()=>{const a=ad,crumb=(to,t)=>`<button data-to="${to}">${t}</button>`;put($('ad'),`<div class="crumbs" style="grid-column:1/-1">${[crumb('|','Barcha e’lonlar'),crumb(a.c+'|',CATS[a.c][0]),...(a.sc?[crumb(a.c+'|'+a.sc,a.sc)]:[])].join('<span aria-hidden="true">/</span>')}</div>
+ <div><div class="panel"><div class="gal" id="gal" tabindex="0" aria-label="Rasmlar">${a.ph.map((i,n)=>`<img src="${src(i)}" alt="${esc(a.t)}, ${n+1}-rasm">`).join('')||`<span class="pic">${draw(a.c)}</span>`}</div>${a.ph.length>1?`<div class="row"><button class="plain" data-go="-1">Oldingi rasm</button><button class="plain" data-go="1">Keyingi rasm</button></div>`:''}</div>
+ <div class="panel about"><h3>Tavsif</h3><p class="desc">${esc(a.d)}</p></div></div>
+ <div><div class="panel"><small>${when(a.at)}</small><h2>${esc(a.t)}</h2><p class="price">${price(a.p)}</p>${NEW[a.nw]?`<span class="tag">${NEW[a.nw]}</span>`:''}
+ <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}${a.my||me?.mod?'':'<button class="plain" data-rep="1">Shikoyat qilish</button>'}</div></div>
+ <div class="panel"><h3>Sotuvchi</h3><p class="who">${esc(a.n)}, ${a.r}</p><a class="tel" href="tel:+${a.tel}">${phone(a.tel)}</a><br><button class="plain" data-copy="+${a.tel}">Raqamni nusxalash</button><p class="hint">Mahsulotni koʻrmasdan oldindan pul oʻtkazmang.</p></div>
+ ${me?.mod&&!a.my?`<div class="panel mod"><h3>Admin</h3><p>${a.off?'Sotuvchi bloklangan, e’lonni faqat siz koʻryapsiz.':a.why?.length?'Shikoyatlar: '+a.why.map(w=>`${w.why} (${w.n})`).join(', '):'Shikoyat yoʻq.'}</p><div class="row">${a.why?.length?'<button class="plain" data-ok="1">Shikoyatlarni yopish</button>':''}${a.off?`<button class="plain" data-free="${a.user}">Blokdan chiqarish</button>`:'<button class="plain del" data-block="1">Sotuvchini bloklash</button>'}</div></div>`:''}</div>`)};
 async function one(){
  const id=location.hash.slice(4),my=++seq;if(ad?.id!=id)put($('ad'),WAIT);
  try{const a=await api('ads/'+encodeURIComponent(id));if(my!=seq)return;ad=a;paintAd()}
@@ -95,7 +98,9 @@ function route(){
 const thumbs=()=>{$('thumbs').innerHTML=shots.map((s,i)=>`<div><img src="${esc(s.url)}" alt="${i+1}-rasm"><button type="button" data-rm="${i}" aria-label="${i+1}-rasmni olib tashlash">×</button></div>`).join('')+(shots.length<6?'<label for="file" id="add">Rasm qoʻshish</label>':'')};
 const errs=e=>{for(const k of F){$('e-'+k).textContent=e[k]||'';$('s-'+k).setAttribute('aria-invalid',!!e[k])}const bad=F.find(k=>e[k]);if(bad)$('s-'+bad).focus();return bad};
 const titles=()=>{$('formhead').textContent=edit?'E’lonni tahrirlash':'Yangi e’lon';$('send').textContent=edit?'Oʻzgarishlarni saqlash':'E’lonni joylash'};
-function fill(a){edit=a?.id??null;for(const k of F)$('s-'+k).value=a?k=='p'?a.p===null?'':group(a.p):a[k]:'';shots=(a?.ph||[]).map(id=>({id,url:src(id)}));errs({});$('e-ph').textContent=$('e-all').textContent='';titles();thumbs()}
+const opt=(v,t=v)=>`<option value="${v}">${t}</option>`;
+const sections=()=>{$('s-sc').innerHTML=opt('',$('s-c').value?'Tanlang':'Avval turkumni tanlang')+(SUB[$('s-c').value]||[]).map(x=>opt(x)).join('')};
+function fill(a){edit=a?.id??null;for(const k of F){$('s-'+k).value=a?k=='p'?a.p===null?'':group(a.p):a[k]:'';if(k=='c')sections()}shots=(a?.ph||[]).map(id=>({id,url:src(id)}));errs({});$('e-ph').textContent=$('e-all').textContent='';titles();thumbs()}
 async function shrink(f){const b=await createImageBitmap(f),k=Math.min(1,1280/Math.max(b.width,b.height)),v=document.createElement('canvas');v.width=Math.round(b.width*k);v.height=Math.round(b.height*k);const x=v.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,v.width,v.height);x.drawImage(b,0,0,v.width,v.height);return new Promise((y,n)=>v.toBlob(o=>o?y(o):n(Error('blob')),'image/jpeg',.82))}
 
 $('form').onsubmit=async ev=>{ev.preventDefault();if(busy)return;
@@ -135,7 +140,9 @@ addEventListener('click',async ev=>{
  if(b.hash=='#sell'&&edit)fill();
  if(b.hash=='#home'&&b.closest('header')){list=null;homeY=0;if(view=='home'){show();scrollTo(0,0)}}
  if(s.again){list=null;show()}
- if(s.c!==undefined){cat=cat==s.c?'':s.c;home();$('head').scrollIntoView({block:'nearest'})}
+ if(s.c!==undefined){cat=cat==s.c?'':s.c;sub='';home()}
+ if(s.sc!==undefined){sub=sub==s.sc?'':s.sc;home()}
+ if(s.to!==undefined){[cat,sub]=s.to.split('|');for(const i of['q','f-r','f-min','f-max','f-n'])$(i).value='';list=null;homeY=0;location.hash='home'}
  if(s.rm){shots.splice(+s.rm,1);thumbs()}
  if(s.go)$('gal').scrollBy({left:s.go*$('gal').clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
  if(s.copy)navigator.clipboard.writeText(s.copy).then(()=>say('Raqam nusxalandi.'),()=>say('Nusxalab boʻlmadi, raqamni qoʻlda belgilang.'));
@@ -158,14 +165,16 @@ $('rep-n').onclick=()=>$('rep').close();
 $('rep-f').onsubmit=async ev=>{ev.preventDefault();const why=new FormData(ev.target).get('why');if(!why)return $('rep-e').textContent='Sababni tanlang.';
  $('rep-y').disabled=true;try{await api('reports/'+ad.id,'PUT',{why});$('rep').close();say('Shikoyatingiz yuborildi.')}catch(e){if(e.status==401)$('rep').close();$('rep-e').textContent=e.message}$('rep-y').disabled=false};
 $('more').onclick=()=>home(true);
-$('clear').onclick=()=>{cat='';for(const i of['q','f-r','f-min','f-max'])$(i).value='';home()};
+$('clear').onclick=()=>{cat=sub='';for(const i of['q','f-r','f-min','f-max','f-n'])$(i).value='';home()};
 let typing;
 for(const i of S)$(i).addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>{if(view=='home')home();else{list=null;homeY=0;location.hash='home'}},250)});
+$('find').onsubmit=ev=>{ev.preventDefault();clearTimeout(typing);if(view=='home'){home();$('head').scrollIntoView()}else{list=null;homeY=0;location.hash='home'}};
 addEventListener('hashchange',route);
 
-const opt=(v,t=v)=>`<option value="${v}">${t}</option>`,regs=REG.map(x=>opt(x)).join('');
+const regs=REG.map(x=>opt(x)).join('');
 $('cats').innerHTML=Object.keys(CATS).map(k=>`<button data-c="${k}" aria-pressed="false">${draw(k)}${CATS[k][0]}</button>`).join('');
 $('f-r').innerHTML=opt('','Hamma hudud')+regs;$('s-r').innerHTML=opt('','Tanlang')+regs;
+$('s-c').onchange=sections;
 $('s-c').innerHTML=opt('','Tanlang')+Object.keys(CATS).map(k=>opt(k,CATS[k][0])).join('');
 fill();
 me=await api('me').catch(()=>null);

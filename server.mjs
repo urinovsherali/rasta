@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE
 CREATE TABLE IF NOT EXISTS reports(ad TEXT NOT NULL REFERENCES ads ON DELETE CASCADE,user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,why TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(ad,user)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blocked(user INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ads_at ON ads(at);CREATE INDEX IF NOT EXISTS ads_user ON ads(user);CREATE INDEX IF NOT EXISTS photos_ad ON photos(ad);CREATE INDEX IF NOT EXISTS favs_ad ON favs(ad);`);
+// Databases made before sections and condition existed.
+for(const c of ['sc','nw'])if(!db.prepare('PRAGMA table_info(ads)').all().some(x=>x.name==c))db.exec(`ALTER TABLE ads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 const one=(q,...a)=>db.prepare(q).get(...a),all=(q,...a)=>db.prepare(q).all(...a),run=(q,...a)=>db.prepare(q).run(...a);
 const tx=f=>{db.exec('BEGIN IMMEDIATE');try{f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}};
 
@@ -79,13 +81,13 @@ async function body(req,max){const parts=[];let n=0;for await(const x of req){if
 async function json(req){try{const v=JSON.parse(await body(req,3e4));if(v&&typeof v=='object')return v}catch(e){if(e.code==413)throw e}throw fail(400,'Soʻrov notoʻgʻri.')}
 const cookie=(v,age)=>({'Set-Cookie':`s=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`});
 function login(user){const t=randomBytes(32).toString('hex');run('INSERT INTO sessions VALUES(?,?,?)',sha(t),user,Date.now()+90*DAY);return cookie(t,90*86400)}
-const card=a=>({id:a.id,t:a.t,c:a.c,r:a.r,p:a.p,ph:JSON.parse(a.ph).slice(0,1),at:a.at});
+const card=a=>({id:a.id,t:a.t,c:a.c,sc:a.sc,nw:a.nw,r:a.r,p:a.p,ph:JSON.parse(a.ph).slice(0,1),at:a.at});
 const profile=u=>u&&{phone:u.phone,mod:!!u.mod,favs:all('SELECT ad FROM favs WHERE user=?',u.id).map(x=>x.ad),n:one('SELECT n FROM ads WHERE user=? ORDER BY at DESC LIMIT 1',u.id)?.n||'',reports:u.mod?one('SELECT COUNT(DISTINCT ad) n FROM reports').n:0};
 
 function search(q){
  const w=['user NOT IN (SELECT user FROM blocked)'],a=[],add=(s,...v)=>{w.push(s);a.push(...v)},g=k=>q.get(k)||'';
  for(const x of fold(g('q').slice(0,80)).split(/\s+/).filter(Boolean).slice(0,8))add("find LIKE ? ESCAPE '\\'",'%'+x.replace(/[\\%_]/g,'\\$&')+'%');
- if(g('c'))add('c=?',g('c'));if(g('r'))add('r=?',g('r'));
+ for(const k of ['c','sc','nw','r'])if(g(k))add(k+'=?',g(k));
  if(num(g('min'))!==null)add('p>=?',num(g('min')));if(num(g('max'))!==null)add('p<=?',num(g('max')));
  const from='FROM ads WHERE '+w.join(' AND '),sort={low:'p IS NULL,p,',high:'p IS NULL,p DESC,'}[g('s')]||'';
  // shortcut: LIKE reads every ad, fine to tens of thousands, then switch to SQLite FTS5.
@@ -93,15 +95,15 @@ function search(q){
 }
 
 async function save(req,me,id){
- const b=await json(req),v={};for(const [k,m] of Object.entries({t:70,c:20,r:40,p:15,d:2000,n:40}))v[k]=String(b[k]??'').slice(0,m);
+ const b=await json(req),v={};for(const [k,m] of Object.entries({t:70,c:20,sc:40,nw:4,r:40,p:15,d:2000,n:40}))v[k]=String(b[k]??'').slice(0,m);
  const e=check(v);if(Object.values(e).some(Boolean))throw fail(422,'Belgilangan joylarni toʻgʻrilang.',e);
  const ph=[...new Set(Array.isArray(b.ph)?b.ph.map(String):[])],ad=id||randomUUID();
  if(ph.length>6||ph.some(x=>!one('SELECT 1 FROM photos WHERE id=? AND user=? AND (ad IS NULL OR ad=?)',x,me.id,ad)))throw fail(422,'Rasm topilmadi. Uni qayta qoʻshing.');
  if(!id)limit('ad:'+me.id,20,DAY);
- const t=v.t.trim(),d=v.d.trim(),row=[t,v.c,v.r,num(v.p),d,v.n.trim(),me.phone,JSON.stringify(ph),fold(t+' '+d)];
+ const t=v.t.trim(),d=v.d.trim(),row=[t,v.c,v.sc,v.nw,v.r,num(v.p),d,v.n.trim(),me.phone,JSON.stringify(ph),fold([t,d,v.sc].join(' '))];
  tx(()=>{
-  if(id)run('UPDATE ads SET t=?,c=?,r=?,p=?,d=?,n=?,tel=?,ph=?,find=? WHERE id=?',...row,ad);
-  else run('INSERT INTO ads(t,c,r,p,d,n,tel,ph,find,id,user,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',...row,ad,me.id,Date.now());
+  if(id)run('UPDATE ads SET t=?,c=?,sc=?,nw=?,r=?,p=?,d=?,n=?,tel=?,ph=?,find=? WHERE id=?',...row,ad);
+  else run('INSERT INTO ads(t,c,sc,nw,r,p,d,n,tel,ph,find,id,user,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',...row,ad,me.id,Date.now());
   run('UPDATE photos SET ad=NULL,at=0 WHERE ad=?',ad);for(const x of ph)run('UPDATE photos SET ad=? WHERE id=?',ad,x);
  });
  await sweep();return{id:ad};
