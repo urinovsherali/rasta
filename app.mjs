@@ -20,8 +20,8 @@ const phone=t=>t.replace(/(\d{3})(\d\d)(\d{3})(\d\d)(\d\d)/,'+$1 $2 $3 $4 $5');
 const MON=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
 const when=ms=>{const d=new Date(ms),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return ago<1?'Bugun '+h:ago<2?'Kecha '+h:d.getDate()+'-'+MON[d.getMonth()]+(d.getFullYear()==n.getFullYear()?'':' '+d.getFullYear())};
 
-let me=null,cat='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',joining=false,ad=null;
-const F=['t','c','r','p','d','n','tel'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login','reports'];
+let me=null,cat='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',mode='login',ad=null;
+const F=['t','c','r','p','d','n'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login','reports'];
 const put=(el,h)=>{if(el._h===h)return;el._h=h;el.innerHTML=h};
 const say=m=>{$('toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',4000)};
 async function api(path,method='GET',data){
@@ -80,7 +80,7 @@ function show(){
  if(view=='saved')shelf('saved',note('house','Hali hech narsa saqlanmagan','Yoqqan e’londagi yurakchani bosing, u shu yerda turadi.'));
  if(view=='reports')reports();
  if(view=='mine'){$('adm').hidden=!me.mod;$('adm').textContent=`Shikoyatlar (${me.reports})`;$('who').textContent=phone(me.phone);shelf('mine',note('work','Sizda hali e’lon yoʻq','Joylagan e’lonlaringiz shu yerda chiqadi, ularni tahrirlash va oʻchirish mumkin.',SELL))}
- if(view=='sell'&&!edit){$('s-n').value||=me.n;$('s-tel').value||=phone(me.phone)}
+ if(view=='sell'){$('s-who').textContent=phone(me.phone);if(!edit)$('s-n').value||=me.n}
 }
 function route(){
  const h=location.hash.slice(1),v=h.startsWith('ad-')?'ad':VIEWS.includes(h)&&h!='ad'?h:'home';
@@ -95,7 +95,7 @@ function route(){
 const thumbs=()=>{$('thumbs').innerHTML=shots.map((s,i)=>`<div><img src="${esc(s.url)}" alt="${i+1}-rasm"><button type="button" data-rm="${i}" aria-label="${i+1}-rasmni olib tashlash">×</button></div>`).join('')+(shots.length<6?'<label for="file" id="add">Rasm qoʻshish</label>':'')};
 const errs=e=>{for(const k of F){$('e-'+k).textContent=e[k]||'';$('s-'+k).setAttribute('aria-invalid',!!e[k])}const bad=F.find(k=>e[k]);if(bad)$('s-'+bad).focus();return bad};
 const titles=()=>{$('formhead').textContent=edit?'E’lonni tahrirlash':'Yangi e’lon';$('send').textContent=edit?'Oʻzgarishlarni saqlash':'E’lonni joylash'};
-function fill(a){edit=a?.id??null;for(const k of F)$('s-'+k).value=a?k=='tel'?phone(a.tel):k=='p'?a.p===null?'':group(a.p):a[k]:'';shots=(a?.ph||[]).map(id=>({id,url:src(id)}));errs({});$('e-ph').textContent=$('e-all').textContent='';titles();thumbs()}
+function fill(a){edit=a?.id??null;for(const k of F)$('s-'+k).value=a?k=='p'?a.p===null?'':group(a.p):a[k]:'';shots=(a?.ph||[]).map(id=>({id,url:src(id)}));errs({});$('e-ph').textContent=$('e-all').textContent='';titles();thumbs()}
 async function shrink(f){const b=await createImageBitmap(f),k=Math.min(1,1280/Math.max(b.width,b.height)),v=document.createElement('canvas');v.width=Math.round(b.width*k);v.height=Math.round(b.height*k);const x=v.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,v.width,v.height);x.drawImage(b,0,0,v.width,v.height);return new Promise((y,n)=>v.toBlob(o=>o?y(o):n(Error('blob')),'image/jpeg',.82))}
 
 $('form').onsubmit=async ev=>{ev.preventDefault();if(busy)return;
@@ -114,9 +114,17 @@ $('file').onchange=async ev=>{const fs=[...ev.target.files];ev.target.value='';$
  thumbs()};
 $('s-p').onblur=()=>{const v=$('s-p').value;if(/^[\d\s]+$/.test(v)&&num(v)!==null)$('s-p').value=group(num(v))};
 
-$('l-sw').onclick=()=>{joining=!joining;$('loginhead').textContent=$('l-go').textContent=joining?'Hisob ochish':'Kirish';$('l-sw').textContent=joining?'Hisobim bor':'Yangi hisob ochish';$('l-p').autocomplete=joining?'new-password':'current-password';$('e-l').textContent=''};
+const setMode=m=>{mode=m;const on=m!='login';
+ $('loginhead').textContent={login:'Kirish',join:'Hisob ochish',reset:'Parolni tiklash'}[m];$('l-go').textContent={login:'Kirish',join:'Hisob ochish',reset:'Parolni saqlash'}[m];
+ $('l-cbox').hidden=!on;$('l-fg').hidden=on;$('l-sw').textContent=on?'Kirishga qaytish':'Yangi hisob ochish';$('l-pl').textContent=m=='reset'?'Yangi parol':'Parol';$('l-p').autocomplete=on?'new-password':'current-password';$('e-l').textContent=''};
+$('l-sw').onclick=()=>setMode(mode=='login'?'join':'login');
+$('l-fg').onclick=()=>setMode('reset');
+$('l-send').onclick=async()=>{const b=$('l-send');b.disabled=true;$('e-l').textContent='';
+ try{await api('code','POST',{phone:$('l-tel').value});say('Kod SMS orqali yuborildi.');if([b,document.body].includes(document.activeElement))$('l-c').focus();
+  let n=60;const tick=()=>{b.textContent=n?`Qayta olish (${n})`:'Kod olish';if(!n--){clearInterval(id);b.disabled=false}},id=setInterval(tick,1000);tick()}
+ catch(e){$('e-l').textContent=e.message;b.disabled=false}};
 $('login').onsubmit=async ev=>{ev.preventDefault();$('l-go').disabled=true;$('e-l').textContent='';
- try{me=await api(joining?'register':'login','POST',{phone:$('l-tel').value,password:$('l-p').value});$('l-p').value='';list=null;const to=next;next='';location.replace('#'+(to||'home'))}
+ try{me=await api(mode=='login'?'login':'register','POST',{phone:$('l-tel').value,password:$('l-p').value,code:$('l-c').value});$('l-p').value=$('l-c').value='';setMode('login');list=null;const to=next;next='';location.replace('#'+(to||'home'))}
  catch(e){$('e-l').textContent=e.message}
  $('l-go').disabled=false};
 $('out').onclick=async()=>{try{await api('logout','POST');me=null;list=null;fill();location.hash='home'}catch(e){say(e.message)}};

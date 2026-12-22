@@ -1,12 +1,12 @@
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
-import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomInt,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {readFile,rm,writeFile} from 'node:fs/promises';
 import {promisify} from 'node:util';
 import {WHY,check,fold,num,tel} from './shared.mjs';
 
-const {PORT=3000,DATA='data',ADMIN_PHONE,ADMIN_PASSWORD,TRUST_PROXY}=process.env;
+const {PORT=3000,DATA='data',ADMIN_PHONE,ADMIN_PASSWORD,TRUST_PROXY,ESKIZ_EMAIL,ESKIZ_PASSWORD,ESKIZ_FROM='4546',ESKIZ_URL='https://notify.eskiz.uz/api'}=process.env;
 const DAY=864e5,PAGE=40;
 mkdirSync(DATA+'/photos',{recursive:true});
 const db=new DatabaseSync(DATA+'/rasta.db');
@@ -38,10 +38,38 @@ if(ADMIN_PHONE||ADMIN_PASSWORD){
 
 // shortcut: counters live in this process, move them to the database if you ever run more than one.
 const hits=new Map();
-const limit=(key,max,ms)=>{const n=Date.now();let h=hits.get(key);if(!h||h.end<n)hits.set(key,h={n:0,end:n+ms});if(++h.n>max)throw fail(429,'Juda koʻp urinish. Birozdan keyin qayta urinib koʻring.')};
+const limit=(key,max,ms,msg='Juda koʻp urinish. Birozdan keyin qayta urinib koʻring.')=>{const n=Date.now();let h=hits.get(key);if(!h||h.end<n)hits.set(key,h={n:0,end:n+ms});if(++h.n>max)throw fail(429,msg)};
+
+if(ESKIZ_EMAIL&&!ESKIZ_PASSWORD)throw Error('ESKIZ_PASSWORD kerak');
+if(!ESKIZ_EMAIL)console.log('SMS xizmati ulanmagan: tasdiqlash kodlari shu jurnalga yoziladi.');
+let smsKey='';
+const eskiz=(path,form)=>fetch(ESKIZ_URL+path,{method:'POST',headers:smsKey?{Authorization:'Bearer '+smsKey}:{},body:new URLSearchParams(form),signal:AbortSignal.timeout(1e4)});
+async function sms(to,message){
+ if(!ESKIZ_EMAIL)return console.log(`SMS ${to}: ${message}`);
+ for(let i=0;i<2;i++){
+  if(!smsKey){const r=await eskiz('/auth/login',{email:ESKIZ_EMAIL,password:ESKIZ_PASSWORD});smsKey=(await r.json().catch(()=>null))?.data?.token||'';if(!smsKey)throw Error('Eskiz login: '+r.status)}
+  const r=await eskiz('/message/sms/send',{mobile_phone:to,message,from:ESKIZ_FROM});if(r.ok)return;
+  if(r.status!=401)throw Error(`Eskiz: ${r.status} ${(await r.text()).slice(0,300)}`);
+  smsKey='';
+ }
+ throw Error('Eskiz: 401');
+}
+const codes=new Map();
+async function sendCode(t,ip){
+ limit('sms1:'+t,1,6e4,'Kod yuborilgan. Yangisini bir daqiqadan keyin soʻrang.');limit('sms:'+ip,20,36e5);limit('sms:'+t,5,DAY,'Bu raqamga bugun koʻp kod yuborildi. Ertaga urinib koʻring.');
+ // shortcut: 300 messages a day protects the SMS balance from abuse, raise it when real sign-ups get close.
+ limit('sms',300,DAY,'SMS yuborish vaqtincha toʻxtatilgan. Keyinroq urinib koʻring.');
+ const code=String(randomInt(1e6)).padStart(6,'0');codes.set(t,{code,end:Date.now()+6e5,left:5});
+ // Eskiz delivers only texts it has approved: change this line and the approved template together.
+ try{await sms(t,`Rasta saytida tasdiqlash kodi: ${code}. Uni hech kimga aytmang.`)}catch(e){console.error(e);codes.delete(t);throw fail(502,'SMS yuborilmadi. Birozdan keyin qayta urinib koʻring.')}
+}
+function useCode(t,code){
+ const k=codes.get(t);if(!k||k.end<Date.now()||k.left--<=0)throw fail(422,'Kod eskirgan. Yangi kod oling.');
+ if(k.code!==code)throw fail(422,'Kod notoʻgʻri.');codes.delete(t);
+}
 // Photos dropped from an ad, or uploaded a day ago and never used.
 async function sweep(){
- const n=Date.now();for(const [k,h] of hits)if(h.end<n)hits.delete(k);
+ const n=Date.now();for(const [k,h] of hits)if(h.end<n)hits.delete(k);for(const [k,c] of codes)if(c.end<n)codes.delete(k);
  run('DELETE FROM sessions WHERE exp<?',n);
  for(const {id} of all('SELECT id FROM photos WHERE ad IS NULL AND at<?',n-DAY)){await rm(`${DATA}/photos/${id}.jpg`,{force:true});run('DELETE FROM photos WHERE id=? AND ad IS NULL',id)}
 }
@@ -65,12 +93,12 @@ function search(q){
 }
 
 async function save(req,me,id){
- const b=await json(req),v={};for(const [k,m] of Object.entries({t:70,c:20,r:40,p:15,d:2000,n:40,tel:20}))v[k]=String(b[k]??'').slice(0,m);
+ const b=await json(req),v={};for(const [k,m] of Object.entries({t:70,c:20,r:40,p:15,d:2000,n:40}))v[k]=String(b[k]??'').slice(0,m);
  const e=check(v);if(Object.values(e).some(Boolean))throw fail(422,'Belgilangan joylarni toʻgʻrilang.',e);
  const ph=[...new Set(Array.isArray(b.ph)?b.ph.map(String):[])],ad=id||randomUUID();
  if(ph.length>6||ph.some(x=>!one('SELECT 1 FROM photos WHERE id=? AND user=? AND (ad IS NULL OR ad=?)',x,me.id,ad)))throw fail(422,'Rasm topilmadi. Uni qayta qoʻshing.');
  if(!id)limit('ad:'+me.id,20,DAY);
- const t=v.t.trim(),d=v.d.trim(),row=[t,v.c,v.r,num(v.p),d,v.n.trim(),tel(v.tel),JSON.stringify(ph),fold(t+' '+d)];
+ const t=v.t.trim(),d=v.d.trim(),row=[t,v.c,v.r,num(v.p),d,v.n.trim(),me.phone,JSON.stringify(ph),fold(t+' '+d)];
  tx(()=>{
   if(id)run('UPDATE ads SET t=?,c=?,r=?,p=?,d=?,n=?,tel=?,ph=?,find=? WHERE id=?',...row,ad);
   else run('INSERT INTO ads(t,c,r,p,d,n,tel,ph,find,id,user,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',...row,ad,me.id,Date.now());
@@ -83,17 +111,21 @@ async function api(req,url,me,ip){
  const [,,what,id]=url.pathname.split('/'),m=req.method,need=()=>{if(!me)throw fail(401,'Avval kiring.')},admin=()=>{need();if(!me.mod)throw fail(403,'Bu sahifa faqat admin uchun.')};
  if(m!='GET'&&req.headers.origin&&URL.parse(req.headers.origin)?.host!==req.headers.host)throw fail(403,'Soʻrov boshqa saytdan keldi.');
  if(what=='me'&&m=='GET')return[profile(me)||null];
- if((what=='register'||what=='login')&&m=='POST'){
+ if(['code','register','login'].includes(what)&&m=='POST'){
   const b=await json(req),t=tel(String(b.phone??'')),p=String(b.password??'');
   if(!t)throw fail(422,'Raqamni toʻliq yozing: +998 90 123 45 67.');
+  if(what=='code'){await sendCode(t,ip);return[{}]}
   if(p.length<8||p.length>200)throw fail(422,'Parol kamida 8 ta belgidan iborat boʻlsin.');
   limit(what+':'+ip,30,9e5);limit(what+':'+t,15,9e5);
+  if(what=='register')useCode(t,String(b.code??'').trim());
   let u=one('SELECT * FROM users WHERE phone=?',t);
-  if(what=='login'){if(!u||!await same(p,u.pass))throw fail(401,'Telefon raqami yoki parol notoʻgʻri.');if(one('SELECT 1 FROM blocked WHERE user=?',u.id))throw fail(403,'Hisobingiz bloklangan. Xato deb hisoblasangiz, sayt ma’muriga murojaat qiling.')}
-  else{
+  if(what=='login'&&(!u||!await same(p,u.pass)))throw fail(401,'Telefon raqami yoki parol notoʻgʻri.');
+  if(u&&one('SELECT 1 FROM blocked WHERE user=?',u.id))throw fail(403,'Hisobingiz bloklangan. Xato deb hisoblasangiz, sayt ma’muriga murojaat qiling.');
+  if(what=='register'){
+   // The code proves the number is theirs, so the same step opens an account or resets a forgotten password.
+   if(u?.mod)throw fail(403,'Admin paroli serverdagi .env faylida oʻzgartiriladi.');
    const h=await hash(p);
-   if(u||!run('INSERT INTO users(phone,pass) VALUES(?,?) ON CONFLICT DO NOTHING',t,h).changes)throw fail(409,'Bu raqam roʻyxatdan oʻtgan. Kirish tugmasini bosing.');
-   u=one('SELECT * FROM users WHERE phone=?',t);
+   tx(()=>{run('INSERT INTO users(phone,pass) VALUES(?,?) ON CONFLICT(phone) DO UPDATE SET pass=excluded.pass',t,h);u=one('SELECT * FROM users WHERE phone=?',t);run('DELETE FROM sessions WHERE user=?',u.id)});
   }
   return[profile(u),login(u.id)];
  }

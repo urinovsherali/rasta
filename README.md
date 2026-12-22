@@ -24,6 +24,23 @@ docker compose up -d --build
 
 Admin shu telefon va parol bilan saytga kiradi va istalgan eʼlonni oʻchira oladi, «Mening» sahifasidagi «Shikoyatlar» boʻlimida shikoyatlarni koʻradi va sotuvchini bloklaydi. Bloklangan sotuvchining eʼlonlari yashiriladi, blokdan chiqarilsa qaytadi. Parolni `.env` da oʻzgartirib, buyruqni qayta bering.
 
+## SMS tasdiqlash
+
+Hisob ochish va parolni tiklash SMS kodi bilan ishlaydi. Xizmat: [Eskiz.uz](https://eskiz.uz/sms).
+
+1. Eskiz bilan shartnoma tuzing va hisobni toʻldiring.
+2. Kabinetda shu matnni tasdiqqa yuboring, faqat tasdiqlangan matn yetib boradi:
+   `Rasta saytida tasdiqlash kodi: 123456. Uni hech kimga aytmang.`
+3. `.env` ga `ESKIZ_EMAIL` va `ESKIZ_PASSWORD` ni yozib, `docker compose up -d` ni qayta bering.
+
+Matnni oʻzgartirsangiz, `server.mjs` dagi `sendCode` ichida ham oʻzgartiring. Kuniga koʻpi bilan 300 ta SMS ketadi, bu chegara ham oʻsha yerda.
+
+Eskiz ulanmaguncha SMS ketmaydi, kodlar serverning jurnalida koʻrinadi:
+
+```bash
+docker compose logs app
+```
+
 ## Zaxira nusxa
 
 ```bash
@@ -44,6 +61,5 @@ Ikkinchisiga Playwright kerak.
 
 ## Hali yoʻq
 
-- Telefon raqami SMS bilan tasdiqlanmaydi, unutilgan parolni tiklab boʻlmaydi.
-- Bloklangan odam boshqa raqam bilan yangi hisob ocha oladi, buni ham SMS tasdiqlash cheklaydi.
+- Bloklangan odam boshqa raqam bilan yangi hisob ocha oladi.
 - Chat, toʻlov.

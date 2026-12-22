@@ -89,6 +89,7 @@ textarea.box{min-height:150px;resize:vertical}
 #file:focus-visible+#thumbs #add{outline:3px solid var(--link);outline-offset:2px}
 dialog{border:0;border-radius:8px;background:var(--bg);color:var(--ink);padding:24px;max-width:min(400px,calc(100vw - 32px))}
 dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
+.code{flex-wrap:nowrap}.code button{flex:none;min-height:46px}
 #rep form{margin:0}fieldset{border:0;padding:0;margin:0}legend{padding:0;margin-bottom:6px}
 #rep label{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-weight:400;cursor:pointer}#rep input{width:20px;height:20px;accent-color:var(--link);flex:none}
 a.plain{color:inherit;text-decoration:none;display:inline-block}
@@ -148,9 +149,8 @@ a.plain{color:inherit;text-decoration:none;display:inline-block}
   <div><label for="s-p">Narxi, soʻm</label><input class="box" id="s-p" inputmode="numeric" maxlength="15" autocomplete="off"><p class="hint">Boʻsh qoldirsangiz «Kelishiladi», 0 yozsangiz «Bepul» deb chiqadi.</p><p class="err" id="e-p"></p></div>
   <div id="photos"><span class="lab">Rasmlar, 6 tagacha</span><input type="file" id="file" accept="image/*" multiple aria-label="Rasm qoʻshish"><div id="thumbs"></div><p class="err" id="e-ph" role="alert"></p></div>
   <div><label for="s-d">Tavsif</label><textarea class="box" id="s-d" maxlength="2000" placeholder="Holati, oʻlchami, qachon olingani, nega sotilyapti"></textarea><p class="err" id="e-d"></p></div>
-  <div class="half"><label for="s-n">Ismingiz</label><input class="box" id="s-n" maxlength="40" autocomplete="name"><p class="err" id="e-n"></p></div>
-  <div class="half"><label for="s-tel">Telefon</label><input class="box" id="s-tel" type="tel" maxlength="20" placeholder="+998 90 123 45 67" autocomplete="tel"><p class="err" id="e-tel"></p></div>
-  <p class="hint">Ism va telefon raqamingiz saytga kirgan hammaga koʻrinadi.</p>
+  <div><label for="s-n">Ismingiz</label><input class="box" id="s-n" maxlength="40" autocomplete="name"><p class="err" id="e-n"></p></div>
+  <p class="hint">E’londa ismingiz va <b id="s-who"></b> raqamingiz chiqadi, ularni saytga kirgan hamma koʻradi.</p>
   <div class="row"><button class="cta" id="send">E’lonni joylash</button><p class="err" id="e-all" role="alert"></p></div>
  </form>
 </main>
@@ -161,9 +161,10 @@ a.plain{color:inherit;text-decoration:none;display:inline-block}
  <h2 id="loginhead">Kirish</h2>
  <form id="login" novalidate>
   <div><label for="l-tel">Telefon</label><input class="box" id="l-tel" type="tel" maxlength="20" placeholder="+998 90 123 45 67" autocomplete="username"></div>
-  <div><label for="l-p">Parol</label><input class="box" id="l-p" type="password" maxlength="200" autocomplete="current-password"><p class="hint">Kamida 8 ta belgi.</p></div>
+  <div id="l-cbox" hidden><label for="l-c">SMS kod</label><div class="row code"><input class="box" id="l-c" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="plain" type="button" id="l-send">Kod olish</button></div></div>
+  <div><label for="l-p" id="l-pl">Parol</label><input class="box" id="l-p" type="password" maxlength="200" autocomplete="current-password"><p class="hint">Kamida 8 ta belgi.</p></div>
   <p class="err" id="e-l" role="alert"></p>
-  <div class="row"><button class="cta" id="l-go">Kirish</button><button class="plain" type="button" id="l-sw">Yangi hisob ochish</button></div>
+  <div class="row"><button class="cta" id="l-go">Kirish</button><button class="plain" type="button" id="l-sw">Yangi hisob ochish</button><button class="plain" type="button" id="l-fg">Parolni unutdim</button></div>
  </form>
 </main>
 
