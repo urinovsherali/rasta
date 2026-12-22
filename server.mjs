@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,user INTEGER NOT NULL REFE
 CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,ad TEXT NOT NULL REFERENCES ads ON DELETE CASCADE,PRIMARY KEY(user,ad)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS reports(ad TEXT NOT NULL REFERENCES ads ON DELETE CASCADE,user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,why TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(ad,user)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blocked(user INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY,ad TEXT REFERENCES ads ON DELETE SET NULL,t TEXT NOT NULL,n TEXT NOT NULL,buyer INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,seller INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,rep INTEGER,look INTEGER NOT NULL DEFAULT 0,UNIQUE(ad,buyer));
+CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY,chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,user INTEGER NOT NULL,txt TEXT NOT NULL,at INTEGER NOT NULL,seen INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS chats_buyer ON chats(buyer);CREATE INDEX IF NOT EXISTS chats_seller ON chats(seller);CREATE INDEX IF NOT EXISTS msgs_chat ON msgs(chat,id);CREATE INDEX IF NOT EXISTS msgs_new ON msgs(chat) WHERE seen=0;
 CREATE INDEX IF NOT EXISTS ads_at ON ads(at);CREATE INDEX IF NOT EXISTS ads_user ON ads(user);CREATE INDEX IF NOT EXISTS photos_ad ON photos(ad);CREATE INDEX IF NOT EXISTS favs_ad ON favs(ad);`);
 // Databases made before sections and condition existed.
 for(const c of ['sc','nw'])if(!db.prepare('PRAGMA table_info(ads)').all().some(x=>x.name==c))db.exec(`ALTER TABLE ads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
@@ -82,7 +85,8 @@ async function json(req){try{const v=JSON.parse(await body(req,3e4));if(v&&typeo
 const cookie=(v,age)=>({'Set-Cookie':`s=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`});
 function login(user){const t=randomBytes(32).toString('hex');run('INSERT INTO sessions VALUES(?,?,?)',sha(t),user,Date.now()+90*DAY);return cookie(t,90*86400)}
 const card=a=>({id:a.id,t:a.t,c:a.c,sc:a.sc,nw:a.nw,r:a.r,p:a.p,ph:JSON.parse(a.ph).slice(0,1),at:a.at});
-const profile=u=>u&&{phone:u.phone,mod:!!u.mod,favs:all('SELECT ad FROM favs WHERE user=?',u.id).map(x=>x.ad),n:one('SELECT n FROM ads WHERE user=? ORDER BY at DESC LIMIT 1',u.id)?.n||'',reports:u.mod?one('SELECT COUNT(DISTINCT ad) n FROM reports').n:0};
+const unread=u=>one('SELECT COUNT(*) n FROM chats JOIN msgs ON msgs.chat=chats.id WHERE (buyer=? OR seller=?) AND seen=0 AND msgs.user<>?',u,u,u).n;
+const profile=u=>u&&{phone:u.phone,mod:!!u.mod,favs:all('SELECT ad FROM favs WHERE user=?',u.id).map(x=>x.ad),n:one('SELECT n FROM ads WHERE user=? ORDER BY at DESC LIMIT 1',u.id)?.n||'',reports:u.mod?one('SELECT (SELECT COUNT(DISTINCT ad) FROM reports)+(SELECT COUNT(*) FROM chats WHERE look=1) n').n:0,unread:unread(u.id)};
 
 function search(q){
  const w=['user NOT IN (SELECT user FROM blocked)'],a=[],add=(s,...v)=>{w.push(s);a.push(...v)},g=k=>q.get(k)||'';
@@ -107,6 +111,41 @@ async function save(req,me,id){
   run('UPDATE photos SET ad=NULL,at=0 WHERE ad=?',ad);for(const x of ph)run('UPDATE photos SET ad=? WHERE id=?',ad,x);
  });
  await sweep();return{id:ad};
+}
+
+// Buyers get a number, not a name of their choice, so nobody can write as "Rasta xavfsizlik xizmati".
+const name=(c,u)=>u===c.buyer?'Xaridor '+c.id:c.n;
+// A report ends all messages between the two people, whichever ad they met over.
+const shut=(a,b)=>!!one('SELECT 1 FROM blocked WHERE user IN (?,?) UNION ALL SELECT 1 FROM chats WHERE rep IS NOT NULL AND ((buyer=? AND seller=?) OR (buyer=? AND seller=?))',a,b,a,b,b,a);
+async function chats(req,url,me,id){
+ const m=req.method;
+ if(!id&&m=='GET')return{chats:all('SELECT chats.*,m.txt,m.at,m.user last,(SELECT COUNT(*) FROM msgs WHERE chat=chats.id AND seen=0 AND user<>?) k FROM chats JOIN msgs m ON m.id=(SELECT MAX(id) FROM msgs WHERE chat=chats.id) WHERE buyer=? OR seller=? ORDER BY m.id DESC LIMIT 100',me.id,me.id,me.id).map(c=>({id:c.id,t:c.t,who:name(c,c.buyer===me.id?c.seller:c.buyer),txt:c.txt.slice(0,120),at:c.at,my:c.last===me.id,k:c.k}))};
+ if(!id&&m=='POST'){
+  const a=one('SELECT * FROM ads WHERE id=? AND user NOT IN (SELECT user FROM blocked)',String((await json(req)).ad??''));
+  if(!a)throw fail(404,'Bu e’lon topilmadi.');if(a.user===me.id)throw fail(403,'Bu sizning e’loningiz.');
+  const had=()=>one('SELECT id FROM chats WHERE ad=? AND buyer=?',a.id,me.id);
+  if(!had()){limit('chat:'+me.id,30,DAY,'Bugun koʻp sotuvchiga yozdingiz. Ertaga davom eting.');run('INSERT INTO chats(ad,t,n,buyer,seller) VALUES(?,?,?,?,?)',a.id,a.t,a.n,me.id,a.user)}
+  return had();
+ }
+ // The admin reads a conversation only while a report on it is open.
+ const c=one('SELECT * FROM chats WHERE id=?',num(id)),mine=c&&(c.buyer===me.id||c.seller===me.id),judge=!!(c?.look&&me.mod);
+ if(!mine&&!judge)throw fail(404,'Bu suhbat topilmadi.');
+ if(m=='GET'){
+  // shortcut: opens with the newest 200 messages, add paging when someone needs older ones.
+  const msgs=all('SELECT * FROM (SELECT * FROM msgs WHERE chat=? AND id>? ORDER BY id DESC LIMIT 200) ORDER BY id',c.id,num(url.searchParams.get('after'))||0);
+  if(mine&&msgs.length)run('UPDATE msgs SET seen=1 WHERE chat=? AND user<>? AND seen=0',c.id,me.id);
+  const side=u=>({id:u,n:name(c,u),...one('SELECT phone,EXISTS(SELECT 1 FROM blocked WHERE user=users.id) off FROM users WHERE id=?',u)});
+  return{id:c.id,t:c.t,ad:c.ad,mine,who:mine?name(c,c.buyer===me.id?c.seller:c.buyer):'Shikoyat qilingan suhbat',shut:shut(c.buyer,c.seller),unread:unread(me.id),msgs:msgs.map(x=>({id:x.id,my:x.user===me.id,n:name(c,x.user),txt:x.txt,at:x.at})),...(judge?{by:name(c,c.rep),sides:[side(c.buyer),side(c.seller)]}:{})};
+ }
+ if(m=='DELETE'&&judge){run('UPDATE chats SET look=0 WHERE id=?',c.id);return{}}
+ if(!mine)throw fail(403,'Bu suhbat sizniki emas.');
+ if(m=='PUT'){limit('rep:'+me.id,30,DAY);run('UPDATE chats SET rep=?,look=1 WHERE id=? AND rep IS NULL',me.id,c.id);return{}}
+ if(m!='POST')throw fail(404,'Topilmadi.');
+ const txt=String((await json(req)).txt??'').trim();
+ if(!txt)throw fail(422,'Xabar yozing.');if(txt.length>1000)throw fail(422,'Xabar 1000 ta belgidan oshmasin.');
+ if(shut(c.buyer,c.seller))throw fail(403,'Suhbat yopilgan, yangi xabar yozib boʻlmaydi.');
+ limit('msg:'+me.id,20,6e4,'Juda tez yozyapsiz. Bir daqiqa kuting.');limit('msgs:'+me.id,500,DAY,'Bugungi xabarlar chegarasi tugadi. Ertaga davom eting.');
+ run('INSERT INTO msgs(chat,user,txt,at) VALUES(?,?,?,?)',c.id,me.id,txt,Date.now());return{};
 }
 
 async function api(req,url,me,ip){
@@ -140,12 +179,13 @@ async function api(req,url,me,ip){
   if(b.length<4||b.readUIntBE(0,3)!==0xffd8ff)throw fail(422,'Faqat JPG rasm qabul qilinadi.');
   await writeFile(`${DATA}/photos/${x}.jpg`,b);run('INSERT INTO photos(id,user,at) VALUES(?,?,?)',x,me.id,Date.now());return[{id:x}];
  }
+ if(what=='chats'){need();return[await chats(req,url,me,id)]}
  if(what=='ads'&&!id&&m=='POST'){need();return[await save(req,me)]}
- if(what=='reports'&&!id&&m=='GET'){admin();return[{ads:all('SELECT ads.*,COUNT(*) k FROM reports JOIN ads ON ads.id=reports.ad GROUP BY ads.id ORDER BY k DESC,MAX(reports.at) DESC LIMIT 100').map(a=>({...card(a),k:a.k})),blocked:all('SELECT id,phone,(SELECT COUNT(*) FROM ads WHERE ads.user=users.id) n FROM users JOIN blocked ON blocked.user=users.id ORDER BY blocked.at DESC')}]}
+ if(what=='reports'&&!id&&m=='GET'){admin();return[{ads:all('SELECT ads.*,COUNT(*) k FROM reports JOIN ads ON ads.id=reports.ad GROUP BY ads.id ORDER BY k DESC,MAX(reports.at) DESC LIMIT 100').map(a=>({...card(a),k:a.k})),chats:all('SELECT * FROM chats WHERE look=1 ORDER BY id DESC LIMIT 100').map(c=>({id:c.id,t:c.t,by:name(c,c.rep)})),blocked:all('SELECT id,phone,(SELECT COUNT(*) FROM ads WHERE ads.user=users.id) n FROM users JOIN blocked ON blocked.user=users.id ORDER BY blocked.at DESC')}]}
  if(what=='blocks'&&id&&(m=='PUT'||m=='DELETE')){
   admin();const u=one('SELECT * FROM users WHERE id=?',num(id));if(!u)throw fail(404,'Foydalanuvchi topilmadi.');if(u.mod)throw fail(403,'Adminni bloklab boʻlmaydi.');
   if(m=='DELETE')run('DELETE FROM blocked WHERE user=?',u.id);
-  else tx(()=>{run('INSERT OR IGNORE INTO blocked VALUES(?,?)',u.id,Date.now());run('DELETE FROM reports WHERE ad IN (SELECT id FROM ads WHERE user=?)',u.id)});
+  else tx(()=>{run('INSERT OR IGNORE INTO blocked VALUES(?,?)',u.id,Date.now());run('DELETE FROM reports WHERE ad IN (SELECT id FROM ads WHERE user=?)',u.id);run('UPDATE chats SET look=0 WHERE (buyer=? OR seller=?) AND rep<>?',u.id,u.id,u.id)});
   return[{}];
  }
  let ad=id&&one('SELECT ads.*,EXISTS(SELECT 1 FROM blocked WHERE blocked.user=ads.user) off FROM ads WHERE id=?',id);

@@ -88,8 +88,26 @@ try{
  assert.equal((await guest('/api/ads/'+id)).s,404);assert.equal((await guest('/api/ads')).b.total,2);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal((await admin('/api/ads/'+id)).b.off,true);
  const q2=(await admin('/api/reports')).b;assert.equal(q2.ads.length,0);assert.deepEqual(q2.blocked,[{id:seen.user,phone:'998905550101',n:2}]);
  await admin('/api/blocks/'+seen.user,'DELETE');assert.equal((await ann('/api/mine')).b.ads.length,2);assert.equal((await guest('/api/ads')).b.total,4);assert.equal((await bob('/api/saved')).b.ads.length,1);
+ // Chat: only the two people in it; the seller learns neither the buyer's phone nor account
+ const chat=(who,m,c,txt)=>who('/api/chats'+(c?'/'+c:''),m,txt);
+ assert.equal((await chat(guest,'POST',0,{ad:id})).s,401);assert.equal((await chat(ann,'POST',0,{ad:id})).s,403);assert.equal((await chat(bob,'POST',0,{ad:'yoq'})).s,404);
+ const c=(await chat(bob,'POST',0,{ad:id})).b.id;assert.equal((await chat(bob,'POST',0,{ad:id})).b.id,c,'one conversation per ad and buyer');assert.deepEqual((await chat(ann,'GET')).b.chats,[],'nothing to show before the first message');
+ assert.equal((await chat(bob,'POST',c,{txt:'  '})).s,422);assert.equal((await chat(bob,'POST',c,{txt:'a'.repeat(1001)})).s,422);
+ assert.equal((await chat(bob,'POST',c,{txt:'Salom, <b>sotildimi</b>?'})).s,200);assert.equal((await ann('/api/me')).b.unread,1);assert.equal((await bob('/api/me')).b.unread,0);
+ const box=(await chat(ann,'GET')).b.chats;assert.equal(box.length,1);assert.equal(box[0].who,'Xaridor '+c);assert.equal(box[0].k,1);assert.ok(!JSON.stringify(box).includes('998905550103')&&!('buyer' in box[0]));
+ for(const [who,m,b] of [[admin,'GET'],[admin,'POST',{txt:'x'}],[admin,'PUT'],[admin,'DELETE']])assert.equal((await chat(who,m,c,b)).s,404,'the admin cannot open a conversation nobody reported');assert.equal((await chat(guest,'GET',c)).s,401);
+ const got=(await chat(ann,'GET',c)).b;assert.equal(got.msgs[0].txt,'Salom, <b>sotildimi</b>?');assert.equal(got.msgs[0].my,false);assert.equal(got.unread,0);assert.ok(!('sides' in got)&&!JSON.stringify(got).includes('998905550103'));
+ await chat(ann,'POST',c,{txt:'Yoʻq, bor'});assert.deepEqual((await bob(`/api/chats/${c}?after=${got.msgs[0].id}`)).b.msgs.map(x=>[x.txt,x.my,x.n]),[['Yoʻq, bor',false,'Sotuvchi']]);
+ // A report closes it for both, on every ad they share, and lets the admin read it
+ const other=(await ann('/api/mine')).b.ads.find(a=>a.id!=id).id,c2=(await chat(bob,'POST',0,{ad:other})).b.id;
+ await chat(bob,'POST',c,{txt:'Havolaga karta kodini yozing'});assert.equal((await chat(ann,'PUT',c)).s,200);
+ for(const [who,x] of [[bob,c],[ann,c],[bob,c2]])assert.equal((await chat(who,'POST',x,{txt:'yana'})).s,403);
+ const queue=(await admin('/api/reports')).b.chats;assert.deepEqual(queue.map(x=>[x.id,x.by]),[[c,'Sotuvchi']]);assert.equal((await admin('/api/me')).b.reports,1);
+ const read=(await chat(admin,'GET',c)).b;assert.equal(read.msgs.length,3);assert.deepEqual(read.sides.map(x=>x.phone),['998905550103','998905550101']);assert.equal((await ann('/api/me')).b.unread,1,'the admin reading it does not mark it read');assert.equal((await chat(admin,'POST',c,{txt:'x'})).s,403);
+ assert.equal((await chat(bob,'DELETE',c)).s,404);await admin('/api/blocks/'+read.sides[0].id,'PUT');assert.equal((await chat(bob,'GET',c)).s,401);assert.equal((await admin('/api/me')).b.reports,0);assert.equal((await chat(admin,'GET',c)).s,404);await admin('/api/blocks/'+read.sides[0].id,'DELETE');
  // Moderation removes the ad, its photo and the favourites pointing at it
- assert.equal((await admin('/api/ads/'+id,'DELETE')).s,200);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal(readdirSync(DATA+'/photos').length,0);
+ assert.equal((await admin('/api/ads/'+id,'DELETE')).s,200);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal(readdirSync(DATA+'/photos').length,0);const kept=(await chat(bob,'GET',c)).b;assert.equal(kept.ad,null,'the conversation outlives the ad');assert.equal(kept.msgs.length,3);
+ let fast;for(let i=0;i<21;i++)fast=(await chat(admin,'POST',(await chat(admin,'POST',0,{ad:other})).b.id,{txt:'tez '+i})).s;assert.equal(fast,429);
  // Logging out ends the session on the server; repeated guesses are stopped
  const old={...ck};await ann('/api/logout','POST');assert.equal((await call(old)('/api/mine')).s,401);
  let last;for(let i=0;i<17;i++)last=(await guest('/api/login','POST',{phone:'905550103',password:'taxmin-'+i+'xx'})).s;assert.equal(last,429);

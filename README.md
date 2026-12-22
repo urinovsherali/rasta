@@ -22,7 +22,7 @@ Kerak: Docker oʻrnatilgan server (1 GB xotira yetadi) va A yozuvi shu serverga 
 docker compose up -d --build
 ```
 
-Admin shu telefon va parol bilan saytga kiradi va istalgan eʼlonni oʻchira oladi, «Mening» sahifasidagi «Shikoyatlar» boʻlimida shikoyatlarni koʻradi va sotuvchini bloklaydi. Bloklangan sotuvchining eʼlonlari yashiriladi, blokdan chiqarilsa qaytadi. Parolni `.env` da oʻzgartirib, buyruqni qayta bering.
+Admin shu telefon va parol bilan saytga kiradi va istalgan eʼlonni oʻchira oladi, «Mening» sahifasidagi «Shikoyatlar» boʻlimida shikoyatlarni koʻradi va sotuvchini bloklaydi. Suhbatni faqat undan shikoyat tushganda va shikoyat yopilguncha oʻqiy oladi. Bloklangan sotuvchining eʼlonlari yashiriladi, blokdan chiqarilsa qaytadi. Parolni `.env` da oʻzgartirib, buyruqni qayta bering.
 
 ## SMS tasdiqlash
 
@@ -62,4 +62,5 @@ Ikkinchisiga Playwright kerak.
 ## Hali yoʻq
 
 - Bloklangan odam boshqa raqam bilan yangi hisob ocha oladi.
-- Chat, toʻlov.
+- Toʻlov.
+- Yangi xabar haqida SMS yoki telefon bildirishnomasi kelmaydi, u faqat sayt ochiq turganda koʻrinadi.
