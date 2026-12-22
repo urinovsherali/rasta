@@ -1,6 +1,7 @@
 // Run: node test-api.mjs. Starts the real server on a temporary database and attacks it over HTTP.
 import assert from 'node:assert';
 import {spawn} from 'node:child_process';
+import {createPublicKey,verify} from 'node:crypto';
 import http from 'node:http';
 import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -8,13 +9,15 @@ import {tmpdir} from 'node:os';
 import {SUB} from './shared.mjs';
 const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3911,U='http://localhost:'+PORT;let srv;
 // Stands in for Eskiz: same paths, form fields and Bearer token; the first token it gives is already expired.
-const sent=[];let logins=0,down=false;
+const sent=[],rings=[];let logins=0,down=false;
 const eskiz=http.createServer(async(q,r)=>{let b='';for await(const x of q)b+=x;const f=Object.fromEntries(new URLSearchParams(b)),out=(s,o)=>{r.writeHead(s,{'Content-Type':'application/json'});r.end(JSON.stringify(o))};
+ // Stands in for a browser maker's push service; /push/gone is a phone that is no longer there.
+ if(q.url.startsWith('/push/')){rings.push({url:q.url,h:q.headers,b});return out(q.url=='/push/gone'?410:201,{})}
  if(down)return out(500,{message:'down'});
  if(q.url=='/api/auth/login')return f.email=='a@b.uz'&&f.password=='kalit'?out(200,{message:'token_generated',data:{token:'t'+ ++logins}}):out(401,{message:'Invalid credentials'});
  if(q.url!='/api/message/sms/send'||!/^Bearer t([2-9])$/.test(q.headers.authorization))return out(401,{message:'Expired'});
  sent.push(f);out(200,{id:'x',status:'waiting'})}).listen(3913);
-const start=()=>new Promise((ok,no)=>{srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998 90 555 00 00',ADMIN_PASSWORD:'juda-uzun-parol',ESKIZ_EMAIL:'a@b.uz',ESKIZ_PASSWORD:'kalit',ESKIZ_URL:'http://localhost:3913/api'},stdio:['ignore','pipe','inherit']});srv.stdout.once('data',ok);srv.once('exit',c=>no(Error('server exit '+c)))});
+const start=()=>new Promise((ok,no)=>{srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998 90 555 00 00',ADMIN_PASSWORD:'juda-uzun-parol',ESKIZ_EMAIL:'a@b.uz',ESKIZ_PASSWORD:'kalit',ESKIZ_URL:'http://localhost:3913/api',DOMAIN:'rasta.example',PUSH_TEST:'http://localhost:3913'},stdio:['ignore','pipe','inherit']});srv.stdout.once('data',ok);srv.once('exit',c=>no(Error('server exit '+c)))});
 const stop=()=>new Promise(ok=>{srv.removeAllListeners('exit');srv.once('exit',ok);srv.kill()});
 const call=(ck,h={})=>async(path,method='GET',data)=>{const r=await fetch(U+path,{method,headers:{cookie:ck.v||'',...h},body:data instanceof Uint8Array?data:data&&JSON.stringify(data)}),c=r.headers.getSetCookie()[0];if(c){ck.raw=c;ck.v=c.split(';')[0]}return{s:r.status,h:r.headers,b:r.headers.get('content-type')?.includes('json')?await r.json():null}};
 const ad=(o={})=>({t:'Bolalar velosipedi',c:'kids',sc:SUB[o.c||'kids'][0],nw:'',r:'Buxoro',p:'900 000',d:'Deyarli yangi, 5–7 yosh.',n:'Sotuvchi',ph:[],...o});
@@ -98,15 +101,34 @@ try{
  for(const [who,m,b] of [[admin,'GET'],[admin,'POST',{txt:'x'}],[admin,'PUT'],[admin,'DELETE']])assert.equal((await chat(who,m,c,b)).s,404,'the admin cannot open a conversation nobody reported');assert.equal((await chat(guest,'GET',c)).s,401);
  const got=(await chat(ann,'GET',c)).b;assert.equal(got.msgs[0].txt,'Salom, <b>sotildimi</b>?');assert.equal(got.msgs[0].my,false);assert.equal(got.unread,0);assert.ok(!('sides' in got)&&!JSON.stringify(got).includes('998905550103'));
  await chat(ann,'POST',c,{txt:'Yoʻq, bor'});assert.deepEqual((await bob(`/api/chats/${c}?after=${got.msgs[0].id}`)).b.msgs.map(x=>[x.txt,x.my,x.n]),[['Yoʻq, bor',false,'Sotuvchi']]);
+ // Photos in chat: your own, once, and only the two people can open them
+ const up=async who=>(await who('/api/photos','POST',jpg)).b.id,cp=await up(bob);
+ assert.equal((await chat(ann,'POST',c,{ph:cp})).s,422,'someone else’s photo');assert.equal((await chat(bob,'POST',c,{ph:cp})).s,200);assert.equal((await chat(bob,'POST',c,{ph:cp})).s,422,'a photo is sent once');assert.equal((await bob('/api/ads','POST',ad({ph:[cp]}))).s,422,'a chat photo cannot become public in an ad');
+ assert.equal((await chat(ann,'GET',c)).b.msgs.at(-1).ph,cp);const open=async w=>(await w(`/photo/${cp}.jpg`)).s;assert.deepEqual([await open(ann),await open(bob),await open(guest),await open(admin)],[200,200,404,404]);assert.match((await ann(`/photo/${cp}.jpg`)).h.get('cache-control'),/^private/);
+ {const d=new DatabaseSync(DATA+'/rasta.db');d.prepare('UPDATE photos SET at=1 WHERE id=?').run(cp);d.close()}
+ // Notifications: only to the browser makers, signed, without text; not for messages read at once, one per burst, none after signing out
+ const push=(who,url)=>who('/api/push','PUT',{url});assert.equal((await push(guest,'http://localhost:3913/push/x')).s,401);
+ for(const u of ['http://169.254.169.254/','http://fcm.googleapis.com/x','https://fcm.googleapis.com.evil.example/x','https://evil.example#fcm.googleapis.com','https://evil.example/@fcm.googleapis.com','https://fcm.googleapis.com:8443/x','https://a.b.push.apple.com.evil.example','file:///etc/passwd',''])assert.equal((await push(bob,u)).s,422,u);
+ assert.equal((await push(bob,'https://fcm.googleapis.com/fcm/send/x')).s,200);assert.equal((await push(bob,'http://localhost:3913/push/bob')).s,200);await push(ann,'http://localhost:3913/push/ann');await push(admin,'http://localhost:3913/push/gone');
+ const ck2={},ann2=call(ck2);await ann2('/api/login','POST',{phone:'905550101',password:'yangi-parol-2'});await push(ann2,'http://localhost:3913/push/old');await ann2('/api/logout','POST');
+ const c3=(await chat(admin,'POST',0,{ad:id})).b.id;await chat(admin,'POST',c3,{txt:'men'});await chat(ann,'GET',c3);
+ await chat(bob,'POST',c,{txt:'bir'});await chat(bob,'POST',c,{txt:'ikki'});await chat(ann,'POST',c,{txt:'uch'});await chat(bob,'GET',c);await chat(ann,'POST',c3,{txt:'sizga'});
+ await new Promise(ok=>setTimeout(ok,7e3));assert.deepEqual(rings.map(x=>x.url).sort(),['/push/ann','/push/gone']);
+ const {h,b:text}=rings.find(x=>x.url=='/push/ann'),[,t,k]=/^vapid t=(\S+), k=(\S+)$/.exec(h.authorization),[h1,p1,s1]=t.split('.'),pub=Buffer.from(k,'base64url'),part=x=>JSON.parse(Buffer.from(x,'base64url'));
+ assert.equal(text,'','no message text leaves the site');assert.ok(+h.ttl>0);assert.equal(k,(await ann('/api/push')).b.key);
+ assert.ok(verify('sha256',Buffer.from(h1+'.'+p1),{key:createPublicKey({key:{kty:'EC',crv:'P-256',x:pub.subarray(1,33).toString('base64url'),y:pub.subarray(33).toString('base64url')},format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(s1,'base64url')));
+ assert.equal(part(h1).alg,'ES256');assert.equal(part(p1).aud,'http://localhost:3913');assert.equal(part(p1).sub,'https://rasta.example');assert.ok(part(p1).exp-Date.now()/1e3<86400);
+ {const d=new DatabaseSync(DATA+'/rasta.db');assert.deepEqual(d.prepare('SELECT url FROM subs ORDER BY url').all().map(x=>x.url.split('/').pop()),['ann','bob'],'the phone that is gone and the closed session are dropped');d.close()}
+ await ann('/api/push','DELETE');await chat(ann,'GET',c);
  // A report closes it for both, on every ad they share, and lets the admin read it
  const other=(await ann('/api/mine')).b.ads.find(a=>a.id!=id).id,c2=(await chat(bob,'POST',0,{ad:other})).b.id;
  await chat(bob,'POST',c,{txt:'Havolaga karta kodini yozing'});assert.equal((await chat(ann,'PUT',c)).s,200);
  for(const [who,x] of [[bob,c],[ann,c],[bob,c2]])assert.equal((await chat(who,'POST',x,{txt:'yana'})).s,403);
  const queue=(await admin('/api/reports')).b.chats;assert.deepEqual(queue.map(x=>[x.id,x.by]),[[c,'Sotuvchi']]);assert.equal((await admin('/api/me')).b.reports,1);
- const read=(await chat(admin,'GET',c)).b;assert.equal(read.msgs.length,3);assert.deepEqual(read.sides.map(x=>x.phone),['998905550103','998905550101']);assert.equal((await ann('/api/me')).b.unread,1,'the admin reading it does not mark it read');assert.equal((await chat(admin,'POST',c,{txt:'x'})).s,403);
- assert.equal((await chat(bob,'DELETE',c)).s,404);await admin('/api/blocks/'+read.sides[0].id,'PUT');assert.equal((await chat(bob,'GET',c)).s,401);assert.equal((await admin('/api/me')).b.reports,0);assert.equal((await chat(admin,'GET',c)).s,404);await admin('/api/blocks/'+read.sides[0].id,'DELETE');
+ const read=(await chat(admin,'GET',c)).b;assert.equal(read.msgs.length,7);assert.equal(await open(admin),200,'the admin sees the photo while the report is open');assert.deepEqual(read.sides.map(x=>x.phone),['998905550103','998905550101']);assert.equal((await ann('/api/me')).b.unread,1,'the admin reading it does not mark it read');assert.equal((await chat(admin,'POST',c,{txt:'x'})).s,403);
+ assert.equal((await chat(bob,'DELETE',c)).s,404);await admin('/api/blocks/'+read.sides[0].id,'PUT');assert.equal((await chat(bob,'GET',c)).s,401);assert.equal((await admin('/api/me')).b.reports,0);assert.equal((await chat(admin,'GET',c)).s,404);assert.equal(await open(admin),404);assert.equal(await open(bob),404,'a blocked person loses the photos too');await admin('/api/blocks/'+read.sides[0].id,'DELETE');
  // Moderation removes the ad, its photo and the favourites pointing at it
- assert.equal((await admin('/api/ads/'+id,'DELETE')).s,200);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.equal(readdirSync(DATA+'/photos').length,0);const kept=(await chat(bob,'GET',c)).b;assert.equal(kept.ad,null,'the conversation outlives the ad');assert.equal(kept.msgs.length,3);
+ assert.equal((await admin('/api/ads/'+id,'DELETE')).s,200);assert.equal((await bob('/api/saved')).b.ads.length,0);assert.deepEqual(readdirSync(DATA+'/photos'),[cp+'.jpg'],'clearing old photos leaves the ones in chats');const kept=(await chat(bob,'GET',c)).b;assert.equal(kept.ad,null,'the conversation outlives the ad');assert.equal(kept.msgs.length,7);
  let fast;for(let i=0;i<21;i++)fast=(await chat(admin,'POST',(await chat(admin,'POST',0,{ad:other})).b.id,{txt:'tez '+i})).s;assert.equal(fast,429);
  // Logging out ends the session on the server; repeated guesses are stopped
  const old={...ck};await ann('/api/logout','POST');assert.equal((await call(old)('/api/mine')).s,401);

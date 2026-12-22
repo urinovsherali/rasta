@@ -5,6 +5,7 @@
 <title>Rasta e’lonlar</title>
 <meta name="description" content="Oʻzbekiston boʻylab bepul e’lonlar: avto, uy-joy, elektronika, kiyim, ish va xizmatlar. Qidiring yoki oʻzingiz e’lon bering.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/app.webmanifest">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4efed,#170a0e);--card:light-dark(#fff,#261118);--ink:light-dark(#2a0a14,#ffeae0);--mute:light-dark(#6d4f58,#c9a5a6);--line:light-dark(#e6d8d4,#4a2730);--field:light-dark(#fff,#2f161e);--tint:light-dark(#fbe9de,#3a1a20);--pom:light-dark(#a3123a,#7d0d2c);--brand:light-dark(#a3123a,#ff9db4);--link:light-dark(#2340c0,#a9b9ff);--bad:light-dark(#b3141f,#ff9c94)}
@@ -91,14 +92,14 @@ textarea.box{min-height:150px;resize:vertical}
 .hint{font-size:14px;color:var(--mute);margin:5px 0 0}
 .err{font-size:14px;color:var(--bad);font-weight:500;margin:5px 0 0}.err:empty{display:none}
 [aria-invalid=true]{border-color:var(--bad)!important}
-#thumbs{display:flex;flex-wrap:wrap;gap:10px}
-#thumbs div{position:relative;width:104px;height:104px}
-#thumbs img{width:100%;height:100%;object-fit:cover;border-radius:6px}
-#thumbs button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:#2a0a14;color:#fff;border-radius:0 6px 0 6px;font-size:20px}
-#file{position:absolute;opacity:0;width:1px;height:1px}
+.thumbs{display:flex;flex-wrap:wrap;gap:10px}
+.thumbs div{position:relative;width:104px;height:104px}
+.thumbs img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+.thumbs button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:#2a0a14;color:#fff;border-radius:0 6px 0 6px;font-size:20px}
+.file{position:absolute;opacity:0;width:1px;height:1px}
 form{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}dialog form{border:0;padding:0}
 #add{width:104px;height:104px;display:grid;place-items:center;text-align:center;border:2px dashed var(--mute);border-radius:6px;margin:0;cursor:pointer;font-size:15px}
-#file:focus-visible+#thumbs #add{outline:3px solid var(--link);outline-offset:2px}
+#file:focus-visible+.thumbs #add{outline:3px solid var(--link);outline-offset:2px}
 dialog{border:0;border-radius:8px;background:var(--bg);color:var(--ink);padding:24px;max-width:min(400px,calc(100vw - 32px))}
 dialog::backdrop{background:#1b0a10b3}dialog p{margin:0 0 18px}
 .code{flex-wrap:nowrap}.code button{flex:none;min-height:46px}
@@ -119,7 +120,11 @@ body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh
 #c-log:empty::before{content:'Hali xabar yoʻq.';color:var(--mute);margin:auto}
 #c-log li{flex:none;align-self:flex-start;max-width:min(80%,560px);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
 #c-log .my{align-self:flex-end;background:var(--tint)}#c-log small{display:block;font-size:13px}
-#c-form{max-width:none;border:0;padding:0;margin-top:12px;grid-template-columns:minmax(0,1fr) auto;gap:10px}#c-form>*{grid-column:auto}#c-form .err{grid-column:1/-1;margin:0}
+#c-form{max-width:none;border:0;padding:0;position:relative;margin-top:12px;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:end}#c-form>*{grid-column:auto}#c-form .err,#c-pick{grid-column:1/-1;margin:0}#c-pick:empty{display:none}
+#c-form label{margin:0;padding:0;width:48px;height:48px;display:grid;place-items:center;cursor:pointer}#c-file:focus-visible+label{outline:3px solid var(--link);outline-offset:2px}
+#c-form svg{width:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#c-send{height:48px}#c-send svg{display:none}
+#c-log img{max-height:280px;border-radius:8px;margin:2px 0 4px}
+.bell:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}.bell p{margin:0;flex:1 1 260px}
 #c-txt{min-height:48px;max-height:140px;resize:none;field-sizing:content}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#2a0a14;color:#fff;border-radius:8px;padding:12px 18px;width:max-content;max-width:calc(100vw - 32px);z-index:5}
@@ -138,7 +143,7 @@ body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh
  #ad{grid-template-columns:minmax(0,1fr)}#ad>div:not(.crumbs){display:contents}#ad .panel+.panel{margin:0}#ad .about{order:1}
 }
 @media(max-width:1000px){#cats{grid-template-columns:repeat(5,minmax(0,1fr))}}
-@media(max-width:560px){#cats{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin-top:8px}#cats button{padding:6px 2px}#cats svg{width:62px;height:48px;margin-bottom:5px}.panel{padding:14px}}
+@media(max-width:560px){#cats{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin-top:8px}#cats button{padding:6px 2px}#cats svg{width:62px;height:48px;margin-bottom:5px}.panel{padding:14px}#c-send{width:48px;padding:0;display:grid;place-items:center}#c-send span{display:none}#c-send svg{display:block}}
 @media(max-width:460px){form>.half{grid-column:1/-1}}
 @media(max-width:350px){nav a,nav .cta{font-size:12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -176,7 +181,7 @@ body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh
 
 <main class="in" id="v-ad" hidden><article id="ad"></article></main>
 <main class="in" id="v-saved" hidden><h2>Saqlangan e’lonlar</h2><br><ul class="grid" id="g-saved"></ul><div id="n-saved"></div></main>
-<main class="in" id="v-mine" hidden><div class="row"><h2>Mening e’lonlarim</h2><small id="who"></small><a class="plain" href="#reports" id="adm" hidden></a><button class="plain" id="out">Chiqish</button></div><br><ul class="grid" id="g-mine"></ul><div id="n-mine"></div></main>
+<main class="in" id="v-mine" hidden><div class="row"><h2>Mening e’lonlarim</h2><small id="who"></small><a class="plain" href="#reports" id="adm" hidden></a><button class="plain" id="out">Chiqish</button></div><br><div class="panel bell" hidden></div><ul class="grid" id="g-mine"></ul><div id="n-mine"></div></main>
 
 <main class="in" id="v-sell" hidden>
  <h2 id="formhead">Yangi e’lon</h2>
@@ -187,7 +192,7 @@ body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh
   <div class="half"><label for="s-r">Hudud</label><select class="box" id="s-r"></select><p class="err" id="e-r"></p></div>
   <div class="half"><label for="s-nw">Holati</label><select class="box" id="s-nw"><option value="">Koʻrsatilmagan</option><option value="new">Yangi</option><option value="used">Ishlatilgan</option></select><p class="err" id="e-nw"></p></div>
   <div><label for="s-p">Narxi, soʻm</label><input class="box" id="s-p" inputmode="numeric" maxlength="15" autocomplete="off"><p class="hint">Boʻsh qoldirsangiz «Kelishiladi», 0 yozsangiz «Bepul» deb chiqadi.</p><p class="err" id="e-p"></p></div>
-  <div id="photos"><span class="lab">Rasmlar, 6 tagacha</span><input type="file" id="file" accept="image/*" multiple aria-label="Rasm qoʻshish"><div id="thumbs"></div><p class="err" id="e-ph" role="alert"></p></div>
+  <div id="photos"><span class="lab">Rasmlar, 6 tagacha</span><input type="file" class="file" id="file" accept="image/*" multiple aria-label="Rasm qoʻshish"><div class="thumbs" id="thumbs"></div><p class="err" id="e-ph" role="alert"></p></div>
   <div><label for="s-d">Tavsif</label><textarea class="box" id="s-d" maxlength="2000" placeholder="Holati, oʻlchami, qachon olingani, nega sotilyapti"></textarea><p class="err" id="e-d"></p></div>
   <div><label for="s-n">Ismingiz</label><input class="box" id="s-n" maxlength="40" autocomplete="name"><p class="err" id="e-n"></p></div>
   <p class="hint">E’londa ismingiz va <b id="s-who"></b> raqamingiz chiqadi, ularni saytga kirgan hamma koʻradi.</p>
@@ -197,13 +202,13 @@ body:has(#v-chat:not([hidden])){display:flex;flex-direction:column;height:100dvh
 
 <main class="in" id="v-reports" hidden><h2>Shikoyatlar</h2><br><ul class="grid" id="g-reports"></ul><div id="n-reports"></div><div class="rows" id="r-chats"></div><div class="rows" id="blocked"></div></main>
 
-<main class="in" id="v-chats" hidden><h2>Xabarlar</h2><br><ul id="g-chats"></ul><div id="n-chats"></div></main>
+<main class="in" id="v-chats" hidden><div class="row"><h2>Xabarlar</h2><button class="plain" id="bell-off" data-bell="" hidden>Bildirishnomani oʻchirish</button></div><br><div class="panel bell" hidden></div><ul id="g-chats"></ul><div id="n-chats"></div></main>
 <main class="in" id="v-chat" hidden>
  <div class="crumbs"><button data-chats="1">Barcha xabarlar</button></div>
  <div class="panel" id="chat" hidden>
   <div id="c-top"></div>
   <div id="c-box" role="log" tabindex="0" aria-label="Yozishma"><ol id="c-log"></ol></div>
-  <form id="c-form" novalidate><textarea class="box" id="c-txt" rows="1" maxlength="1000" placeholder="Xabar yozing" aria-label="Xabar"></textarea><button class="cta" id="c-send">Yuborish</button><p class="err" id="c-e" role="alert"></p></form>
+  <form id="c-form" novalidate><div class="thumbs" id="c-pick"></div><input type="file" class="file" id="c-file" accept="image/*" aria-label="Rasm qoʻshish"><label for="c-file" class="plain" title="Rasm qoʻshish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500l1.500-3h6l1.500 3H20v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg></label><textarea class="box" id="c-txt" rows="1" maxlength="1000" placeholder="Xabar yozing" aria-label="Xabar"></textarea><button class="cta" id="c-send" aria-label="Yuborish"><span>Yuborish</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button><p class="err" id="c-e" role="alert"></p></form>
   <p class="hint" id="c-off">Suhbat yopilgan, yangi xabar yozib boʻlmaydi.</p>
  </div>
  <div id="n-chat"></div>

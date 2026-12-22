@@ -7,6 +7,7 @@ services:
       ADMIN_PHONE: ${ADMIN_PHONE:?.env faylini toʻldiring}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?.env faylini toʻldiring}
       TRUST_PROXY: "1"
+      DOMAIN: ${DOMAIN}
       ESKIZ_EMAIL: ${ESKIZ_EMAIL:-}
       ESKIZ_PASSWORD: ${ESKIZ_PASSWORD:-}
       ESKIZ_FROM: ${ESKIZ_FROM:-4546}

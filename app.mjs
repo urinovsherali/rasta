@@ -20,7 +20,7 @@ const phone=t=>t.replace(/(\d{3})(\d\d)(\d{3})(\d\d)(\d\d)/,'+$1 $2 $3 $4 $5');
 const MON=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
 const when=ms=>{const d=new Date(ms),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return ago<1?'Bugun '+h:ago<2?'Kecha '+h:d.getDate()+'-'+MON[d.getMonth()]+(d.getFullYear()==n.getFullYear()?'':' '+d.getFullYear())};
 
-let me=null,cat='',sub='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',mode='login',ad=null,talk=null;
+let me=null,cat='',sub='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',mode='login',ad=null,talk=null,pick=null;
 const NEW={new:'Yangi',used:'Ishlatilgan'},F=['t','c','sc','r','nw','p','d','n'],S=['q','f-r','f-min','f-max','f-n','f-s'],VIEWS=['chats','chat','home','ad','saved','mine','sell','login','reports'];
 const put=(el,h)=>{if(el._h===h)return;el._h=h;el.innerHTML=h};
 const say=m=>{$('toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',4000)};
@@ -61,7 +61,7 @@ const paintAd=()=>{const a=ad,crumb=(to,t)=>`<button data-to="${to}">${t}</butto
  <div><div class="panel"><small>${when(a.at)}</small><h2>${esc(a.t)}</h2><p class="price">${price(a.p)}</p>${NEW[a.nw]?`<span class="tag">${NEW[a.nw]}</span>`:''}
  <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}${a.my||me?.mod?'':'<button class="plain" data-rep="1">Shikoyat qilish</button>'}</div></div>
  <div class="panel"><h3>Sotuvchi</h3><p class="who">${esc(a.n)}, ${a.r}</p><a class="tel" href="tel:+${a.tel}">${phone(a.tel)}</a><div class="row" style="margin:0">${a.my||a.off?'':'<button class="cta" data-msg="1">Sotuvchiga yozish</button>'}<button class="plain" data-copy="+${a.tel}">Raqamni nusxalash</button></div><p class="hint">Mahsulotni koʻrmasdan oldindan pul oʻtkazmang.</p></div>
- ${me?.mod&&!a.my?`<div class="panel mod"><h3>Admin</h3><p>${a.off?'Sotuvchi bloklangan, e’lonni faqat siz koʻryapsiz.':a.why?.length?'Shikoyatlar: '+a.why.map(w=>`${w.why} (${w.n})`).join(', '):'Shikoyat yoʻq.'}</p><div class="row">${a.why?.length?'<button class="plain" data-ok="1">Shikoyatlarni yopish</button>':''}${a.off?`<button class="plain" data-free="${a.user}">Blokdan chiqarish</button>`:`<button class="plain del" data-block="${a.user}">Sotuvchini bloklash</button>`}</div></div>`:''}</div>`)};
+ ${a.my?'<div class="panel bell" hidden></div>':''}${me?.mod&&!a.my?`<div class="panel mod"><h3>Admin</h3><p>${a.off?'Sotuvchi bloklangan, e’lonni faqat siz koʻryapsiz.':a.why?.length?'Shikoyatlar: '+a.why.map(w=>`${w.why} (${w.n})`).join(', '):'Shikoyat yoʻq.'}</p><div class="row">${a.why?.length?'<button class="plain" data-ok="1">Shikoyatlarni yopish</button>':''}${a.off?`<button class="plain" data-free="${a.user}">Blokdan chiqarish</button>`:`<button class="plain del" data-block="${a.user}">Sotuvchini bloklash</button>`}</div></div>`:''}</div>`);bell()};
 async function one(){
  const id=location.hash.slice(4),my=++seq;if(ad?.id!=id)put($('ad'),WAIT);
  try{const a=await api('ads/'+encodeURIComponent(id));if(my!=seq)return;ad=a;paintAd()}
@@ -82,7 +82,7 @@ async function shelf(k,empty){
 async function chats(){
  const my=++seq;
  try{const x=await api('chats');if(my!=seq)return;badge(x.chats.reduce((n,c)=>n+c.k,0));
-  put($('g-chats'),x.chats.map(c=>`<li><a href="#chat-${c.id}"><b>${esc(c.who)}</b><small>${when(c.at)}</small><small class="sub">${esc(c.t)}</small><span>${c.my?'Siz: ':''}${esc(c.txt)}</span>${c.k?`<i>${c.k}</i>`:''}</a></li>`).join(''));
+  put($('g-chats'),x.chats.map(c=>`<li><a href="#chat-${c.id}"><b>${esc(c.who)}</b><small>${when(c.at)}</small><small class="sub">${esc(c.t)}</small><span>${c.my?'Siz: ':''}${esc(c.txt)||'Rasm'}</span>${c.k?`<i>${c.k}</i>`:''}</a></li>`).join(''));
   put($('n-chats'),x.chats.length?'':note('work','Hali xabar yoʻq','Yoqqan e’londa «Sotuvchiga yozish» tugmasini bosing. Sizga yozishsa, xabar ham shu yerda chiqadi.'))}
  catch(e){if(my==seq){put($('g-chats'),'');put($('n-chats'),oops(e))}}
 }
@@ -96,13 +96,36 @@ async function chat(){
    ${x.mine?'<p class="hint">Karta raqami yoki SMS kodni hech kimga yozmang, toʻlov havolalarini ochmang.</p>':''}
    ${x.sides?`<div class="rows"><p class="hint">Shikoyat qilgan: ${esc(x.by)}</p>${x.sides.map(u=>`<div class="row"><span>${esc(u.n)}, ${phone(u.phone)}</span>${u.off?`<button class="plain" data-free="${u.id}">Blokdan chiqarish</button>`:`<button class="plain del" data-block="${u.id}">Bloklash</button>`}</div>`).join('')}<div class="row"><button class="plain" data-cok="1">Shikoyatni yopish</button></div></div>`:''}`);
   $('c-form').hidden=x.shut||!x.mine;$('c-off').hidden=!x.shut;$('chat').hidden=false;put($('n-chat'),'');
-  $('c-log').insertAdjacentHTML('beforeend',x.msgs.map(m=>`<li${m.my?' class="my"':''}>${x.mine?`<span class="sr">${m.my?'Siz':esc(m.n)}: </span>`:`<b>${esc(m.n)}</b>\n`}${esc(m.txt)}<small>${when(m.at)}</small></li>`).join(''));
+  $('c-log').insertAdjacentHTML('beforeend',x.msgs.map(m=>`<li${m.my?' class="my"':''}>${x.mine?`<span class="sr">${m.my?'Siz':esc(m.n)}: </span>`:`<b>${esc(m.n)}</b>\n`}${m.ph?`<a href="${src(m.ph)}" target="_blank"><img src="${src(m.ph)}" alt="Rasm"></a>`:''}${esc(m.txt)}<small>${when(m.at)}</small></li>`).join(''));
   if(x.msgs.at(-1)?.my)$('c-box').scrollTop=0;
  }catch(e){if(my==seq&&!talk)put($('n-chat'),e.status==404?note('other','Bu suhbat topilmadi','Havola notoʻgʻri yoki suhbat sizniki emas.'):oops(e))}
 }
+const drop=()=>{pick=null;$('c-pick').innerHTML=''};
+const canRing='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const ringer=async()=>canRing?(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription():null;
+// Ties this browser's subscription to whoever is signed in now.
+const link=async()=>{const s=await ringer();if(s&&me)await api('push','PUT',{url:s.endpoint}).catch(()=>{})};
+// Offered in three places: a seller has to turn it on before the first message comes.
+async function bell(){
+ const on=!!await ringer(),apple=/iPhone|iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
+ const h=!canRing?apple?'<p>iPhone’da bildirishnoma olish uchun: «Ulashish» tugmasi, «Bosh ekranga qoʻshish», soʻng Rastani oʻsha belgidan oching.</p>':''
+  :Notification.permission=='denied'?'<p>Bildirishnoma brauzerda taqiqlangan. Uni sayt manzili yonidagi belgini bosib yoqing.</p>'
+  :on?'':'<p>Sizga xabar yozishsa, sayt yopiq boʻlsa ham shu qurilmaga bildirishnoma keladi.</p><button class="plain" data-bell="1">Bildirishnomani yoqish</button>';
+ document.querySelectorAll('.bell').forEach(x=>{put(x,h);x.hidden=!h});$('bell-off').hidden=!on;
+}
+async function setBell(on){
+ try{
+  if(!on){await api('push','DELETE');await (await ringer())?.unsubscribe();say('Bildirishnoma oʻchirildi.')}
+  else if(await Notification.requestPermission()=='granted'){
+   await navigator.serviceWorker.register('/sw.js');const reg=await navigator.serviceWorker.ready;await (await reg.pushManager.getSubscription())?.unsubscribe();
+   const s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:(await api('push')).key});await api('push','PUT',{url:s.endpoint});say('Bildirishnoma yoqildi.')}
+ }catch(e){if(on)await (await ringer().catch(()=>null))?.unsubscribe();say(e.status?e.message:'Bildirishnomani yoqib boʻlmadi. Internetni tekshirib, qayta urinib koʻring.')}
+ bell();
+}
 function show(){
+ if(view=='chats'||view=='mine')bell();
  if(view=='chats'){put($('g-chats'),'');put($('n-chats'),WAIT);chats()}
- if(view=='chat'){talk=null;$('chat').hidden=true;$('c-log').innerHTML=$('c-txt').value=$('c-e').textContent='';put($('n-chat'),WAIT);chat()}
+ if(view=='chat'){talk=null;$('chat').hidden=true;$('c-log').innerHTML=$('c-txt').value=$('c-e').textContent='';drop();put($('n-chat'),WAIT);chat()}
  if(view=='home')list?paint():home();
  if(view=='ad')one();
  if(view=='saved')shelf('saved',note('house','Hali hech narsa saqlanmagan','Yoqqan e’londagi yurakchani bosing, u shu yerda turadi.'));
@@ -155,7 +178,7 @@ $('l-send').onclick=async()=>{const b=$('l-send');b.disabled=true;$('e-l').textC
   let n=60;const tick=()=>{b.textContent=n?`Qayta olish (${n})`:'Kod olish';if(!n--){clearInterval(id);b.disabled=false}},id=setInterval(tick,1000);tick()}
  catch(e){$('e-l').textContent=e.message;b.disabled=false}};
 $('login').onsubmit=async ev=>{ev.preventDefault();$('l-go').disabled=true;$('e-l').textContent='';
- try{me=await api(mode=='login'?'login':'register','POST',{phone:$('l-tel').value,password:$('l-p').value,code:$('l-c').value});$('l-p').value=$('l-c').value='';setMode('login');list=null;const to=next;next='';location.replace('#'+(to||'home'))}
+ try{me=await api(mode=='login'?'login':'register','POST',{phone:$('l-tel').value,password:$('l-p').value,code:$('l-c').value});$('l-p').value=$('l-c').value='';setMode('login');list=null;link();const to=next;next='';location.replace('#'+(to||'home'))}
  catch(e){$('e-l').textContent=e.message}
  $('l-go').disabled=false};
 $('out').onclick=async()=>{try{await api('logout','POST');me=null;list=null;fill();location.hash='home'}catch(e){say(e.message)}};
@@ -181,8 +204,10 @@ addEventListener('click',async ev=>{
  if(s.rep){if(!me)return toLogin(location.hash.slice(1));$('rep-f').reset();$('rep-e').textContent='';$('rep').showModal()}
  if(s.ok)try{await api('reports/'+ad.id,'DELETE');say('Shikoyatlar yopildi.');one()}catch(e){say(e.message)}
  if(s.chats)location.hash='chats';
+ if(s.unpick&&!$('c-txt').readOnly)drop();
+ if(s.bell!==undefined){b.disabled=true;await setBell(!!s.bell);b.disabled=false}
  if(s.msg){if(!me)return toLogin(location.hash.slice(1));b.disabled=true;try{location.hash='chat-'+(await api('chats','POST',{ad:ad.id})).id}catch(e){say(e.message)}b.disabled=false}
- if(s.crep&&await ask('Shikoyat qilinsinmi? Suhbat butunlay yopiladi, sayt ma’muri yozishmani oʻqib chiqadi.','Shikoyat qilish'))try{await api('chats/'+talk.id,'PUT');say('Shikoyatingiz yuborildi.');chat()}catch(e){say(e.message)}
+ if(s.crep&&await ask('Shikoyat qilinsinmi? Suhbat butunlay yopiladi, sayt ma’muri yozishma va rasmlarni koʻrib chiqadi.','Shikoyat qilish'))try{await api('chats/'+talk.id,'PUT');say('Shikoyatingiz yuborildi.');chat()}catch(e){say(e.message)}
  if(s.cok)try{await api('chats/'+talk.id,'DELETE');say('Shikoyat yopildi.');location.hash='reports'}catch(e){say(e.message)}
  if(s.block&&await ask('Foydalanuvchi bloklansinmi? U hisobiga kira olmaydi va barcha e’lonlari yashiriladi. Keyin blokdan chiqarish mumkin.','Bloklash'))try{await api('blocks/'+s.block,'PUT');list=null;say('Foydalanuvchi bloklandi.');if(view=='chat')location.hash='reports';else show()}catch(e){say(e.message)}
  if(s.free)try{await api('blocks/'+s.free,'DELETE');list=null;say('Foydalanuvchi blokdan chiqarildi.');show()}catch(e){say(e.message)}
@@ -194,10 +219,12 @@ $('rep-l').onchange=()=>$('rep-e').textContent='';
 $('rep-n').onclick=()=>$('rep').close();
 $('rep-f').onsubmit=async ev=>{ev.preventDefault();const why=new FormData(ev.target).get('why');if(!why)return $('rep-e').textContent='Sababni tanlang.';
  $('rep-y').disabled=true;try{await api('reports/'+ad.id,'PUT',{why});$('rep').close();say('Shikoyatingiz yuborildi.')}catch(e){if(e.status==401)$('rep').close();$('rep-e').textContent=e.message}$('rep-y').disabled=false};
-$('c-form').onsubmit=async ev=>{ev.preventDefault();const t=$('c-txt'),txt=t.value.trim(),to=talk;if(!txt||t.readOnly)return;
- t.readOnly=$('c-send').disabled=true;$('c-e').textContent='';
- try{await api('chats/'+to.id,'POST',{txt});if(view=='chat'&&talk?.id==to.id){t.value='';await chat()}}catch(e){$('c-e').textContent=e.message}
- t.readOnly=$('c-send').disabled=false};
+$('c-form').onsubmit=async ev=>{ev.preventDefault();const t=$('c-txt'),txt=t.value.trim(),to=talk,im=pick;if(!txt&&!im||t.readOnly)return;
+ t.readOnly=$('c-send').disabled=$('c-file').disabled=true;$('c-e').textContent='';
+ try{if(im)im.id||=(await api('photos','POST',im.blob)).id;await api('chats/'+to.id,'POST',{txt,ph:im?.id});if(view=='chat'&&talk?.id==to.id){t.value='';drop();await chat()}}catch(e){$('c-e').textContent=e.message}
+ t.readOnly=$('c-send').disabled=$('c-file').disabled=false};
+$('c-file').onchange=async ev=>{const f=ev.target.files[0],to=talk?.id;ev.target.value='';$('c-e').textContent='';if(!f)return;
+ try{const blob=await shrink(f);if(talk?.id!=to)return;pick={blob};$('c-pick').innerHTML=`<div><img src="${URL.createObjectURL(blob)}" alt="Tanlangan rasm"><button type="button" data-unpick="1" aria-label="Rasmni olib tashlash">×</button></div>`}catch{$('c-e').textContent='Bu faylni ochib boʻlmadi. JPG yoki PNG rasm tanlang.'}};
 $('c-txt').onkeydown=ev=>{if(ev.key=='Enter'&&!ev.shiftKey&&!ev.isComposing&&matchMedia('(pointer:fine)').matches){ev.preventDefault();$('c-form').requestSubmit()}};
 // shortcut: asks again every 4 s in a conversation and every 30 s elsewhere, switch to server-sent events when that load shows.
 let asking=false;
@@ -216,5 +243,5 @@ $('f-r').innerHTML=opt('','Hamma hudud')+regs;$('s-r').innerHTML=opt('','Tanlang
 $('s-c').onchange=sections;
 $('s-c').innerHTML=opt('','Tanlang')+Object.keys(CATS).map(k=>opt(k,CATS[k][0])).join('');
 fill();
-me=await api('me').catch(()=>null);
+me=await api('me').catch(()=>null);link();
 route();

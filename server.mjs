@@ -1,12 +1,12 @@
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
-import {createHash,randomBytes,randomInt,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {createHash,createPrivateKey,generateKeyPairSync,randomBytes,randomInt,randomUUID,scrypt,sign,timingSafeEqual} from 'node:crypto';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {readFile,rm,writeFile} from 'node:fs/promises';
 import {promisify} from 'node:util';
 import {WHY,check,fold,num,tel} from './shared.mjs';
 
-const {PORT=3000,DATA='data',ADMIN_PHONE,ADMIN_PASSWORD,TRUST_PROXY,ESKIZ_EMAIL,ESKIZ_PASSWORD,ESKIZ_FROM='4546',ESKIZ_URL='https://notify.eskiz.uz/api'}=process.env;
+const {PORT=3000,DATA='data',ADMIN_PHONE,ADMIN_PASSWORD,TRUST_PROXY,ESKIZ_EMAIL,ESKIZ_PASSWORD,ESKIZ_FROM='4546',ESKIZ_URL='https://notify.eskiz.uz/api',DOMAIN='localhost',PUSH_TEST}=process.env;
 const DAY=864e5,PAGE=40;
 mkdirSync(DATA+'/photos',{recursive:true});
 const db=new DatabaseSync(DATA+'/rasta.db');
@@ -20,10 +20,11 @@ CREATE TABLE IF NOT EXISTS reports(ad TEXT NOT NULL REFERENCES ads ON DELETE CAS
 CREATE TABLE IF NOT EXISTS blocked(user INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY,ad TEXT REFERENCES ads ON DELETE SET NULL,t TEXT NOT NULL,n TEXT NOT NULL,buyer INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,seller INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,rep INTEGER,look INTEGER NOT NULL DEFAULT 0,UNIQUE(ad,buyer));
 CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY,chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,user INTEGER NOT NULL,txt TEXT NOT NULL,at INTEGER NOT NULL,seen INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS subs(session TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,url TEXT UNIQUE NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS chats_buyer ON chats(buyer);CREATE INDEX IF NOT EXISTS chats_seller ON chats(seller);CREATE INDEX IF NOT EXISTS msgs_chat ON msgs(chat,id);CREATE INDEX IF NOT EXISTS msgs_new ON msgs(chat) WHERE seen=0;
 CREATE INDEX IF NOT EXISTS ads_at ON ads(at);CREATE INDEX IF NOT EXISTS ads_user ON ads(user);CREATE INDEX IF NOT EXISTS photos_ad ON photos(ad);CREATE INDEX IF NOT EXISTS favs_ad ON favs(ad);`);
-// Databases made before sections and condition existed.
-for(const c of ['sc','nw'])if(!db.prepare('PRAGMA table_info(ads)').all().some(x=>x.name==c))db.exec(`ALTER TABLE ads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+// Columns that came after the first version, so an older database keeps working.
+for(const [t,c,type] of [['ads','sc',"TEXT NOT NULL DEFAULT ''"],['ads','nw',"TEXT NOT NULL DEFAULT ''"],['msgs','ph','TEXT'],['photos','chat','INTEGER REFERENCES chats ON DELETE SET NULL']])if(!db.prepare(`PRAGMA table_info(${t})`).all().some(x=>x.name==c))db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
 const one=(q,...a)=>db.prepare(q).get(...a),all=(q,...a)=>db.prepare(q).all(...a),run=(q,...a)=>db.prepare(q).run(...a);
 const tx=f=>{db.exec('BEGIN IMMEDIATE');try{f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}};
 
@@ -72,11 +73,33 @@ function useCode(t,code){
  const k=codes.get(t);if(!k||k.end<Date.now()||k.left--<=0)throw fail(422,'Kod eskirgan. Yangi kod oling.');
  if(k.code!==code)throw fail(422,'Kod notoʻgʻri.');codes.delete(t);
 }
+
+// The key that signs pushes is made on the first start and lives beside the database.
+const pem=DATA+'/push.pem';if(!existsSync(pem))writeFileSync(pem,generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
+const pushKey=createPrivateKey(readFileSync(pem)),jwk=pushKey.export({format:'jwk'}),pushPub=Buffer.concat([Buffer.of(4),Buffer.from(jwk.x,'base64url'),Buffer.from(jwk.y,'base64url')]).toString('base64url');
+// Only the browser makers' own hosts: an address sent by a visitor must not aim this server at anything else.
+const PUSH=/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+\.notify\.windows\.com|[\w-]+\.push\.apple\.com)$/;
+function pushUrl(s){
+ const u=s.length<1000&&URL.parse(s);if(u&&(u.origin===PUSH_TEST||u.protocol=='https:'&&!u.port&&PUSH.test(u.hostname)))return u.href;
+ console.error('Push: notanish manzil',u&&u.host);throw fail(422,'Bu brauzerda bildirishnoma ishlamaydi. Chrome, Firefox yoki Edge’da urinib koʻring.');
+}
+async function ring(user){
+ const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+ for(const {url} of all('SELECT url FROM subs JOIN sessions ON sessions.id=subs.session WHERE sessions.user=? AND exp>?',user,Date.now()))try{
+  const t=b64({typ:'JWT',alg:'ES256'})+'.'+b64({aud:new URL(url).origin,exp:Math.floor(Date.now()/1e3)+43200,sub:'https://'+DOMAIN}),sig=sign('sha256',Buffer.from(t),{key:pushKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+  const r=await fetch(url,{method:'POST',headers:{TTL:'86400',Urgency:'high',Topic:'msg',Authorization:`vapid t=${t}.${sig}, k=${pushPub}`},redirect:'error',signal:AbortSignal.timeout(1e4)}),why=await r.text();
+  if(r.status==404||r.status==410)run('DELETE FROM subs WHERE url=?',url);else if(!r.ok)console.error('Push:',r.status,new URL(url).host,why.slice(0,200));
+ }catch(e){console.error('Push:',e.message)}
+}
+// Rings if the message is still unread a few seconds later, and once per burst: the next ring waits five minutes or until they read.
+const rang=new Map();
+const ringLater=(to,chat,id)=>setTimeout(()=>{const k=to+':'+chat;if(rang.get(k)>Date.now()||!one('SELECT 1 FROM msgs WHERE id=? AND seen=0',id))return;rang.set(k,Date.now()+3e5);ring(to)},6e3);
+
 // Photos dropped from an ad, or uploaded a day ago and never used.
 async function sweep(){
- const n=Date.now();for(const [k,h] of hits)if(h.end<n)hits.delete(k);for(const [k,c] of codes)if(c.end<n)codes.delete(k);
+ const n=Date.now();for(const [k,h] of hits)if(h.end<n)hits.delete(k);for(const [k,c] of codes)if(c.end<n)codes.delete(k);for(const [k,end] of rang)if(end<n)rang.delete(k);
  run('DELETE FROM sessions WHERE exp<?',n);
- for(const {id} of all('SELECT id FROM photos WHERE ad IS NULL AND at<?',n-DAY)){await rm(`${DATA}/photos/${id}.jpg`,{force:true});run('DELETE FROM photos WHERE id=? AND ad IS NULL',id)}
+ for(const {id} of all('SELECT id FROM photos WHERE ad IS NULL AND chat IS NULL AND at<?',n-DAY)){await rm(`${DATA}/photos/${id}.jpg`,{force:true});run('DELETE FROM photos WHERE id=? AND ad IS NULL',id)}
 }
 await sweep();setInterval(()=>sweep().catch(console.error),36e5).unref();
 
@@ -102,7 +125,7 @@ async function save(req,me,id){
  const b=await json(req),v={};for(const [k,m] of Object.entries({t:70,c:20,sc:40,nw:4,r:40,p:15,d:2000,n:40}))v[k]=String(b[k]??'').slice(0,m);
  const e=check(v);if(Object.values(e).some(Boolean))throw fail(422,'Belgilangan joylarni toʻgʻrilang.',e);
  const ph=[...new Set(Array.isArray(b.ph)?b.ph.map(String):[])],ad=id||randomUUID();
- if(ph.length>6||ph.some(x=>!one('SELECT 1 FROM photos WHERE id=? AND user=? AND (ad IS NULL OR ad=?)',x,me.id,ad)))throw fail(422,'Rasm topilmadi. Uni qayta qoʻshing.');
+ if(ph.length>6||ph.some(x=>!one('SELECT 1 FROM photos WHERE id=? AND user=? AND chat IS NULL AND (ad IS NULL OR ad=?)',x,me.id,ad)))throw fail(422,'Rasm topilmadi. Uni qayta qoʻshing.');
  if(!id)limit('ad:'+me.id,20,DAY);
  const t=v.t.trim(),d=v.d.trim(),row=[t,v.c,v.sc,v.nw,v.r,num(v.p),d,v.n.trim(),me.phone,JSON.stringify(ph),fold([t,d,v.sc].join(' '))];
  tx(()=>{
@@ -117,6 +140,8 @@ async function save(req,me,id){
 const name=(c,u)=>u===c.buyer?'Xaridor '+c.id:c.n;
 // A report ends all messages between the two people, whichever ad they met over.
 const shut=(a,b)=>!!one('SELECT 1 FROM blocked WHERE user IN (?,?) UNION ALL SELECT 1 FROM chats WHERE rep IS NOT NULL AND ((buyer=? AND seller=?) OR (buyer=? AND seller=?))',a,b,a,b,b,a);
+// The two people in it; the admin only while a report on it is open.
+const inside=(c,me)=>c.buyer===me?.id||c.seller===me?.id,judges=(c,me)=>!!(c.look&&me?.mod);
 async function chats(req,url,me,id){
  const m=req.method;
  if(!id&&m=='GET')return{chats:all('SELECT chats.*,m.txt,m.at,m.user last,(SELECT COUNT(*) FROM msgs WHERE chat=chats.id AND seen=0 AND user<>?) k FROM chats JOIN msgs m ON m.id=(SELECT MAX(id) FROM msgs WHERE chat=chats.id) WHERE buyer=? OR seller=? ORDER BY m.id DESC LIMIT 100',me.id,me.id,me.id).map(c=>({id:c.id,t:c.t,who:name(c,c.buyer===me.id?c.seller:c.buyer),txt:c.txt.slice(0,120),at:c.at,my:c.last===me.id,k:c.k}))};
@@ -127,25 +152,26 @@ async function chats(req,url,me,id){
   if(!had()){limit('chat:'+me.id,30,DAY,'Bugun koʻp sotuvchiga yozdingiz. Ertaga davom eting.');run('INSERT INTO chats(ad,t,n,buyer,seller) VALUES(?,?,?,?,?)',a.id,a.t,a.n,me.id,a.user)}
   return had();
  }
- // The admin reads a conversation only while a report on it is open.
- const c=one('SELECT * FROM chats WHERE id=?',num(id)),mine=c&&(c.buyer===me.id||c.seller===me.id),judge=!!(c?.look&&me.mod);
+ const c=one('SELECT * FROM chats WHERE id=?',num(id)),mine=c&&inside(c,me),judge=c&&judges(c,me);
  if(!mine&&!judge)throw fail(404,'Bu suhbat topilmadi.');
  if(m=='GET'){
   // shortcut: opens with the newest 200 messages, add paging when someone needs older ones.
   const msgs=all('SELECT * FROM (SELECT * FROM msgs WHERE chat=? AND id>? ORDER BY id DESC LIMIT 200) ORDER BY id',c.id,num(url.searchParams.get('after'))||0);
-  if(mine&&msgs.length)run('UPDATE msgs SET seen=1 WHERE chat=? AND user<>? AND seen=0',c.id,me.id);
+  if(mine&&msgs.length){run('UPDATE msgs SET seen=1 WHERE chat=? AND user<>? AND seen=0',c.id,me.id);rang.delete(me.id+':'+c.id)}
   const side=u=>({id:u,n:name(c,u),...one('SELECT phone,EXISTS(SELECT 1 FROM blocked WHERE user=users.id) off FROM users WHERE id=?',u)});
-  return{id:c.id,t:c.t,ad:c.ad,mine,who:mine?name(c,c.buyer===me.id?c.seller:c.buyer):'Shikoyat qilingan suhbat',shut:shut(c.buyer,c.seller),unread:unread(me.id),msgs:msgs.map(x=>({id:x.id,my:x.user===me.id,n:name(c,x.user),txt:x.txt,at:x.at})),...(judge?{by:name(c,c.rep),sides:[side(c.buyer),side(c.seller)]}:{})};
+  return{id:c.id,t:c.t,ad:c.ad,mine,who:mine?name(c,c.buyer===me.id?c.seller:c.buyer):'Shikoyat qilingan suhbat',shut:shut(c.buyer,c.seller),unread:unread(me.id),msgs:msgs.map(x=>({id:x.id,my:x.user===me.id,n:name(c,x.user),txt:x.txt,ph:x.ph,at:x.at})),...(judge?{by:name(c,c.rep),sides:[side(c.buyer),side(c.seller)]}:{})};
  }
  if(m=='DELETE'&&judge){run('UPDATE chats SET look=0 WHERE id=?',c.id);return{}}
  if(!mine)throw fail(403,'Bu suhbat sizniki emas.');
  if(m=='PUT'){limit('rep:'+me.id,30,DAY);run('UPDATE chats SET rep=?,look=1 WHERE id=? AND rep IS NULL',me.id,c.id);return{}}
  if(m!='POST')throw fail(404,'Topilmadi.');
- const txt=String((await json(req)).txt??'').trim();
- if(!txt)throw fail(422,'Xabar yozing.');if(txt.length>1000)throw fail(422,'Xabar 1000 ta belgidan oshmasin.');
+ const b=await json(req),txt=String(b.txt??'').trim(),ph=b.ph?String(b.ph):null;
+ if(!txt&&!ph)throw fail(422,'Xabar yozing.');if(txt.length>1000)throw fail(422,'Xabar 1000 ta belgidan oshmasin.');
  if(shut(c.buyer,c.seller))throw fail(403,'Suhbat yopilgan, yangi xabar yozib boʻlmaydi.');
+ if(ph&&!one('SELECT 1 FROM photos WHERE id=? AND user=? AND ad IS NULL AND chat IS NULL',ph,me.id))throw fail(422,'Rasm topilmadi. Uni qayta qoʻshing.');
  limit('msg:'+me.id,20,6e4,'Juda tez yozyapsiz. Bir daqiqa kuting.');limit('msgs:'+me.id,500,DAY,'Bugungi xabarlar chegarasi tugadi. Ertaga davom eting.');
- run('INSERT INTO msgs(chat,user,txt,at) VALUES(?,?,?,?)',c.id,me.id,txt,Date.now());return{};
+ tx(()=>{const x=run('INSERT INTO msgs(chat,user,txt,ph,at) VALUES(?,?,?,?,?)',c.id,me.id,txt,ph,Date.now()).lastInsertRowid;if(ph)run('UPDATE photos SET chat=? WHERE id=?',c.id,ph);ringLater(c.buyer===me.id?c.seller:c.buyer,c.id,x)});
+ return{};
 }
 
 async function api(req,url,me,ip){
@@ -179,6 +205,12 @@ async function api(req,url,me,ip){
   if(b.length<4||b.readUIntBE(0,3)!==0xffd8ff)throw fail(422,'Faqat JPG rasm qabul qilinadi.');
   await writeFile(`${DATA}/photos/${x}.jpg`,b);run('INSERT INTO photos(id,user,at) VALUES(?,?,?)',x,me.id,Date.now());return[{id:x}];
  }
+ if(what=='push'){
+  need();const s=sha(token(req));if(m=='GET')return[{key:pushPub}];
+  // Tied to the session, so signing out or resetting the password also ends its notifications.
+  if(m=='PUT'){run('INSERT OR REPLACE INTO subs VALUES(?,?)',s,pushUrl(String((await json(req)).url??'')));return[{}]}
+  if(m=='DELETE'){run('DELETE FROM subs WHERE session=?',s);return[{}]}
+ }
  if(what=='chats'){need();return[await chats(req,url,me,id)]}
  if(what=='ads'&&!id&&m=='POST'){need();return[await save(req,me)]}
  if(what=='reports'&&!id&&m=='GET'){admin();return[{ads:all('SELECT ads.*,COUNT(*) k FROM reports JOIN ads ON ads.id=reports.ad GROUP BY ads.id ORDER BY k DESC,MAX(reports.at) DESC LIMIT 100').map(a=>({...card(a),k:a.k})),chats:all('SELECT * FROM chats WHERE look=1 ORDER BY id DESC LIMIT 100').map(c=>({id:c.id,t:c.t,by:name(c,c.rep)})),blocked:all('SELECT id,phone,(SELECT COUNT(*) FROM ads WHERE ads.user=users.id) n FROM users JOIN blocked ON blocked.user=users.id ORDER BY blocked.at DESC')}]}
@@ -208,9 +240,10 @@ async function api(req,url,me,ip){
  throw fail(404,'Topilmadi.');
 }
 
+const who=req=>one('SELECT users.* FROM sessions JOIN users ON users.id=sessions.user WHERE sessions.id=? AND exp>? AND users.id NOT IN (SELECT user FROM blocked)',sha(token(req)),Date.now());
 const token=req=>/(?:^|;\s*)s=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1]||'';
 const HTML='text/html; charset=utf-8',JS='text/javascript; charset=utf-8';
-const FILES=Object.fromEntries([['/','index.html',HTML],['/app.mjs','app.mjs',JS],['/shared.mjs','shared.mjs',JS]].map(([u,f,t])=>{const b=readFileSync(new URL(f,import.meta.url));return[u,{b,t,tag:`"${sha(b).slice(0,16)}"`}]}));
+const FILES=Object.fromEntries([['/','index.html',HTML],['/app.mjs','app.mjs',JS],['/shared.mjs','shared.mjs',JS],['/sw.js','sw.js',JS],['/app.webmanifest','app.webmanifest','application/manifest+json'],['/icon.png','icon.png','image/png']].map(([u,f,t])=>{const b=readFileSync(new URL(f,import.meta.url));return[u,{b,t,tag:`"${sha(b).slice(0,16)}"`}]}));
 const SAFE={'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
 
 http.createServer(async(req,res)=>{
@@ -220,11 +253,13 @@ http.createServer(async(req,res)=>{
   if(!url)throw fail(400,'Soʻrov notoʻgʻri.');
   if(f){const h={'Content-Type':f.t,'Cache-Control':'no-cache',ETag:f.tag};return req.headers['if-none-match']==f.tag?send(304,'',h):send(200,f.b,h)}
   const ph=/^\/photo\/([0-9a-f-]{36})\.jpg$/.exec(url.pathname);
-  if(ph){const b=await readFile(`${DATA}/photos/${ph[1]}.jpg`).catch(()=>null);if(!b)throw fail(404,'Topilmadi.');return send(200,b,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=31536000, immutable'})}
+  if(ph){
+   const c=one('SELECT chats.* FROM photos JOIN chats ON chats.id=photos.chat WHERE photos.id=?',ph[1]),me=c&&who(req);if(c&&!inside(c,me)&&!judges(c,me))throw fail(404,'Topilmadi.');
+   const b=await readFile(`${DATA}/photos/${ph[1]}.jpg`).catch(()=>null);if(!b)throw fail(404,'Topilmadi.');return send(200,b,{'Content-Type':'image/jpeg','Cache-Control':c?'private, max-age=3600':'public, max-age=31536000, immutable'});
+  }
   if(!url.pathname.startsWith('/api/'))throw fail(404,'Topilmadi.');
   const ip=TRUST_PROXY&&req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
-  const me=one('SELECT users.* FROM sessions JOIN users ON users.id=sessions.user WHERE sessions.id=? AND exp>? AND users.id NOT IN (SELECT user FROM blocked)',sha(token(req)),Date.now());
-  const [out,h]=await api(req,url,me,ip);
+  const [out,h]=await api(req,url,who(req),ip);
   send(200,JSON.stringify(out),{'Content-Type':'application/json','Cache-Control':'no-store',...h});
  }catch(e){
   const known=Number.isInteger(e.code);if(!known)console.error(e);

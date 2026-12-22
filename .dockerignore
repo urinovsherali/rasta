@@ -3,3 +3,6 @@
 !shared.mjs
 !app.mjs
 !index.html
+!sw.js
+!app.webmanifest
+!icon.png

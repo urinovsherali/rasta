@@ -7,14 +7,17 @@ import {tmpdir} from 'node:os';
 import {SUB} from './shared.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3912,shots=process.argv[2],U='http://localhost:'+PORT;
-const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998905550000',ADMIN_PASSWORD:'juda-uzun-parol'},stdio:['ignore','pipe','inherit']});
+const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT,ADMIN_PHONE:'+998905550000',ADMIN_PASSWORD:'juda-uzun-parol',PUSH_TEST:'http://localhost:9'},stdio:['ignore','pipe','inherit']});
 let b;
 try{
  // No SMS provider here, so the codes arrive in the server log
  let log='';const until=async re=>{for(let i=0;i<100;i++){const m=re.exec(log);if(m)return m[1];await new Promise(ok=>setTimeout(ok,50))}throw Error('not in log: '+re)},smsTo=n=>until(new RegExp(`SMS ${n}: \\D*(\\d{6})`));
- srv.stdout.on('data',d=>log+=d);await until(/(Rasta: http)/);b=await chromium.launch();
+ srv.stdout.on('data',d=>log+=d);await until(/(Rasta: http)/);b=await chromium.launch({channel:'chromium'}); // the lighter default build always answers "denied" about notifications
+
  const errors=[],open=async()=>{const p=await (await b.newContext({viewport:{width:1100,height:900}})).newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>/Content Security/.test(m.text())&&errors.push(m.text()));return p};
  const p=await open(),snap=async n=>shots&&p.screenshot({path:`${shots}/${n}.png`}),seen=(s,o)=>p.locator(s,o).first().waitFor();
+ // No push service is reachable from a test, so subscribing is faked; the worker and the notification are real
+ await p.context().grantPermissions(['notifications']);await p.addInitScript(()=>{let s=null;PushManager.prototype.subscribe=async o=>{if(!o.userVisibleOnly||o.applicationServerKey.length!=87)throw Error('key');return s={endpoint:'http://localhost:9/x',unsubscribe:async()=>{s=null;return true}}};PushManager.prototype.getSubscription=async()=>s});
  const grid=want=>p.waitForFunction(w=>JSON.stringify([...document.querySelectorAll('#grid .t')].map(x=>x.textContent))==w,JSON.stringify(want));
  await p.goto(U);await seen('text=Rasta hozircha boʻsh');
  // Posting asks for an account first, then returns to the form
@@ -25,7 +28,7 @@ try{
  const png=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=1600;c.height=1200;const x=c.getContext('2d');x.fillStyle='#2743c9';x.fillRect(0,0,1600,1200);x.fillStyle='#ffc796';x.fillRect(500,200,600,1000);return c.toDataURL().split(',')[1]});
  await p.setInputFiles('#file',[1,2].map(n=>({name:n+'.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})));await p.locator('#thumbs img').nth(1).waitFor();
  await p.click('#send');await seen('#ad .price');assert.equal(await p.locator('#ad h2 b').count(),0,'markup in a title stays text');
- await p.waitForFunction(()=>document.querySelector('#gal img').naturalWidth==1280);await snap('ad');
+ await p.waitForFunction(()=>document.querySelector('#gal img').naturalWidth==1280);await seen('#ad [data-bell]');await snap('ad');
  // A second person: sees it, cannot change it, saves it after logging in
  const g=await open();
  await g.goto(U+'/'+new URL(p.url()).hash);await g.locator('#ad .tel').waitFor();assert.equal(await g.locator('#ad .tel').textContent(),'+998 90 555 01 01');assert.equal(await g.locator('[data-edit],[data-del]').count(),0);
@@ -46,9 +49,18 @@ try{
  await g.locator('#c-log .my',{hasText:'<i>Narxi</i> kelishiladimi?\nRahmat'}).waitFor();assert.equal(await g.inputValue('#c-txt'),'');
  await p.reload();await seen('#unread',{hasText:'1'});assert.match(await p.title(),/^\(1\) /);await p.click('nav a[href="#chats"]');await seen('#g-chats i');await snap('chats');await p.click('#g-chats a');await seen('#c-log li');await p.waitForFunction(()=>document.querySelector('#unread').hidden);
  await p.fill('#c-txt','qator\n'.repeat(40)+'oxiri');await p.click('#c-send');await g.locator('#c-log li:not(.my)',{hasText:'oxiri'}).waitFor();await p.fill('#c-txt','Ha, ozroq tushaman.');await p.click('#c-send');await g.locator('#c-log li:not(.my)',{hasText:'Ha, ozroq tushaman.'}).waitFor();await snap('chat');
+ // A photo: chosen, taken back, chosen again, sent without text, seen by the other side
+ const im=n=>({name:n+'.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await g.setInputFiles('#c-file',im('a'));await g.click('[data-unpick]');assert.equal(await g.locator('#c-pick img').count(),0);await g.setInputFiles('#c-file',im('b'));await g.locator('#c-pick img').waitFor();await pic(g,'chat-pick');await g.click('#c-send');await g.locator('#c-log .my img').waitFor();assert.equal(await g.locator('#c-pick img').count(),0);
+ await p.waitForFunction(()=>document.querySelector('#c-log li:not(.my) img')?.naturalWidth==1280);
+ // Turning notifications on, then a push: the worker asks for the count and shows it
+ await p.click('[data-chats]');await seen('#v-chats .bell [data-bell]');await snap('bell');await p.click('#v-chats .bell [data-bell]');await seen('text=Bildirishnoma yoqildi.');await seen('#bell-off');assert.equal(await p.locator('#v-chats .bell').isVisible(),false);
+ const cdp=await p.context().newCDPSession(p);let reg;cdp.on('ServiceWorker.workerRegistrationUpdated',x=>reg=x.registrations[0]?.registrationId||reg);await cdp.send('ServiceWorker.enable');for(let i=0;i<40&&!reg;i++)await p.waitForTimeout(50);
+ await g.fill('#c-txt','Rasm yetib bordimi?');await g.click('#c-send');await g.locator('#c-log .my',{hasText:'Rasm yetib bordimi?'}).waitFor();await cdp.send('ServiceWorker.deliverPushMessage',{origin:U,registrationId:reg,data:''});
+ const told=()=>p.evaluate(async()=>(await (await navigator.serviceWorker.ready).getNotifications()).map(n=>n.title+': '+n.body).join());let note='';for(let i=0;i<40&&!note;i++){note=await told();await p.waitForTimeout(50)}assert.equal(note,'Rasta: Sizga yangi xabar keldi.');
+ await p.click('#bell-off');await seen('#v-chats .bell [data-bell]');await p.click('#g-chats a');await seen('#c-log li');
  for(const w of [320,360]){await g.setViewportSize({width:w,height:740});await fits(g,'chat fits '+w);assert.ok(await g.evaluate(()=>{const l=document.querySelector('#c-box');return l.scrollHeight>l.clientHeight&&l.scrollTop==0&&l.lastElementChild.lastElementChild.getBoundingClientRect().bottom<=l.getBoundingClientRect().bottom&&document.documentElement.scrollHeight<=innerHeight}),'a long conversation scrolls inside its box and stands at the newest message');const f=await g.locator('#c-send').boundingBox();assert.ok(f.y+f.height<=680,'the send button is above the bottom bar')}await pic(g,'phone-chat');await g.click('[data-chats]');await g.locator('#g-chats a').waitFor();await fits(g,'chats fit');await pic(g,'phone-chats');await g.click('#g-chats a');await g.setViewportSize({width:1100,height:900});
  await p.click('[data-crep]');await p.click('#ask-n');await p.click('[data-crep]');await p.click('#ask-y');await seen('#c-off');await g.locator('#c-off').waitFor();assert.equal(await g.locator('#c-form').isVisible(),false);
- await m.click('nav a[href="#mine"]');await m.click('#adm');await m.click('#r-chats a');await m.locator('#c-log li').nth(2).waitFor();assert.equal(await m.locator('#c-top [data-block]').count(),2);assert.equal(await m.locator('#c-form').isVisible(),false);await pic(m,'chat-admin');await m.click('[data-cok]');await m.locator('text=Yangi shikoyat tushsa').waitFor();
+ await m.click('nav a[href="#mine"]');await m.click('#adm');await m.click('#r-chats a');await m.locator('#c-log li').nth(4).waitFor();await m.waitForFunction(()=>document.querySelector('#c-log img')?.naturalWidth==1280);assert.equal(await m.locator('#c-top [data-block]').count(),2);assert.equal(await m.locator('#c-form').isVisible(),false);await pic(m,'chat-admin');await m.click('[data-cok]');await m.locator('text=Yangi shikoyat tushsa').waitFor();
  const jar=(await g.context().cookies()).map(c=>c.name+'='+c.value).join();for(let i=0;i<19;i++)await fetch(U+'/api/ads',{method:'POST',headers:{cookie:jar},body:JSON.stringify({t:'Sinov buyumi '+i,c:['auto','home','tech','house','kids','pets','work','other'][i%8],sc:SUB[['auto','home','tech','house','kids','pets','work','other'][i%8]][i%5],nw:['new','used',''][i%3],r:'Jizzax',p:String(i*125000),d:'Sinov uchun tavsif matni.',n:'Sinov',tel:'905550102',ph:[]})});
  // Search and filters
  await p.click('nav a[href="#home"]');await seen('text=20 ta e’lon');assert.equal(await p.locator('#cats svg').evaluateAll(x=>new Set(x.map(e=>e.getBoundingClientRect().top)).size),1,'category drawings stand in one row');await snap('home');
