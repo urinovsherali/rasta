@@ -1,0 +1,147 @@
+import {REG,check,num} from './shared.mjs';
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P='#b0163f',D='#7c0c2b',A='#ffb36b',B='#2743c9',N='#16288a',W='#fffaf5',K='#2a0a14';
+const p=(d,f,x='')=>`<path d="${d}" fill="${f}" ${x}/>`,c=(x,y,r,f)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`,r=(x,y,w,h,f,o=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o}" fill="${f}"/>`;
+const CATS={
+ auto:['Avto',p('M6 60q0-18 15-20l12-15q4-5 10-5h20q7 0 11 5l11 15q10 2 10 14v10H6z',P)+p('M6 54h89v11H6z',D)+p('M31 40l9-11q2-3 5-3h7v14zM56 26h7q4 0 7 3l8 11H56z','#cfe0ff')+c(27,64,10,K)+c(27,64,4,W)+c(75,64,10,K)+c(75,64,4,W)+r(89,46,6,6,A,2)],
+ home:['Uy-joy',r(66,12,9,18,K)+r(18,36,64,38,W)+r(60,36,22,38,'#efd0c0')+p('M8 38L50 8l42 30z',P)+p('M50 8l42 30H62z',D)+r(40,50,15,24,B,1)+c(51,63,1.6,W)+r(24,47,10,12,A)+r(66,47,10,12,A)],
+ tech:['Elektronika',r(8,16,62,44,K,4)+r(12,20,54,36,B)+p('M12 56L44 20h22v36z','#4c68ea')+p('M2 62h74v6q0 6-6 6H8q-6 0-6-6z','#8b7580')+r(64,28,29,46,K,5)+r(67,33,23,34,A,1)+p('M67 67l23-26v26z',P)],
+ house:['Roʻzgʻor',p('M74 34q20-3 17 14T70 62','none',`stroke="${N}" stroke-width="5"`)+p('M30 60Q12 54 9 28l8-1q3 14 16 16z',W)+p('M25 44q0-18 26-18t26 18q0 28-26 28T25 44z',W)+p('M62 28q15 4 15 16 0 28-26 28 16-10 11-44z','#e6cfc6')+p('M25 43q26 11 52 0v9q-26 11-51 0z',B)+p('M34 50l5-4 5 6-5 3zM58 52l5-6 5 4-5 5z',A)+p('M35 28q16-14 32 0z',N)+c(51,15,4.5,P)+r(38,70,26,4,N)],
+ wear:['Kiyim',p('M34 10L10 23l9 19 10-4v36h42V38l10 4 9-19-24-13q-16 12-32 0z',B)+p('M56 18q6-2 10-8l24 13-9 19-10-4v36H56z',N)+p('M50 30l10 15-10 15-10-15z',A)+p('M50 37l5 8-5 8-5-8z',P)],
+ kids:['Bolalar',r(18,66,64,8,K,4)+r(23,54,54,12,P,6)+r(29,42,42,12,W,6)+r(35,30,30,12,B,6)+r(40,18,20,12,P,6)+c(50,11,7,N)],
+ pets:['Hayvonlar',r(38,56,6,18,K,2)+r(48,58,6,16,K,2)+r(64,56,6,18,K,2)+c(74,42,13,'#efd9cf')+c(38,40,14,W)+c(52,31,15,W)+c(66,36,14,W)+c(46,50,14,W)+c(62,51,14,'#f6e6dd')+p('M12 38q0-14 13-14t11 14q0 16-11 16T12 38z',K)+p('M32 27l11-3-7 10z',K)+c(20,37,2,W)],
+ work:['Ish va xizmat',p('M35 36v-8q0-7 7-7h16q7 0 7 7v8','none',`stroke="${K}" stroke-width="6"`)+r(10,34,80,40,P,5)+r(10,54,80,20,D,5)+r(10,50,80,5,K)+r(42,45,16,15,A,2)],
+ other:['Boshqa',p('M16 34l26-10 44 3-26 9z','#6d3413')+p('M16 34h44v40H16z','#d98645')+p('M60 36l26-9v36L60 74z','#a85c25')+p('M16 34L3 45h43l14-9z','#f2b27a')+p('M60 36l26-9 11 9-25 10z','#c97635')+r(24,58,14,8,W)]};
+const draw=k=>`<svg viewBox="0 0 100 80" aria-hidden="true">${CATS[k][1]}</svg>`;
+const group=n=>String(n).replace(/\B(?=(\d{3})+$)/g,'\u00a0');
+const price=n=>n===null?'Kelishiladi':n?group(n)+'\u00a0soʻm':'Bepul';
+const phone=t=>t.replace(/(\d{3})(\d\d)(\d{3})(\d\d)(\d\d)/,'+$1 $2 $3 $4 $5');
+const MON=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
+const when=ms=>{const d=new Date(ms),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return ago<1?'Bugun '+h:ago<2?'Kecha '+h:d.getDate()+'-'+MON[d.getMonth()]+(d.getFullYear()==n.getFullYear()?'':' '+d.getFullYear())};
+
+let me=null,cat='',view='',homeY=0,list=null,seq=0,edit=null,shots=[],busy=false,next='',joining=false,ad=null;
+const F=['t','c','r','p','d','n','tel'],S=['q','f-r','f-min','f-max','f-s'],VIEWS=['home','ad','saved','mine','sell','login'];
+const put=(el,h)=>{if(el._h===h)return;el._h=h;el.innerHTML=h};
+const say=m=>{$('toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',4000)};
+async function api(path,method='GET',data){
+ let r;try{r=await fetch('/api/'+path,{method,body:data instanceof Blob?data:data&&JSON.stringify(data)})}catch{throw{message:'Internet aloqasi yoʻq. Tekshirib, qayta urinib koʻring.'}}
+ const b=await r.json().catch(()=>({}));if(r.ok)return b;
+ if(r.status==401&&me){me=null;toLogin(location.hash.slice(1))}
+ throw{status:r.status,message:b.error||'Serverda xatolik. Birozdan keyin urinib koʻring.',fields:b.fields};
+}
+const toLogin=to=>{next=to||'home';location.hash='login'};
+const note=(k,h,t,b='')=>`<div class="empty">${draw(k)}<strong>${h}</strong><p>${t}</p>${b}</div>`;
+const SELL='<a class="cta" href="#sell">E’lon berish</a>',WAIT='<p role="status">Yuklanmoqda…</p>';
+const oops=e=>note('other','Ochib boʻlmadi',esc(e.message),'<button class="plain" data-again="1">Qayta urinish</button>');
+const faved=id=>!!me?.favs.includes(id);
+const heart=a=>`<button class="heart" data-fav="${a.id}" aria-pressed="${faved(a.id)}" aria-label="Saqlash: ${esc(a.t)}"><svg viewBox="0 0 24 24"><path d="M12 20S3 14.500 3 8.500A4.800 4.800 0 0 1 12 6a4.800 4.800 0 0 1 9 2.500C21 14.500 12 20 12 20z"/></svg></button>`;
+const src=id=>`/photo/${esc(id)}.jpg`;
+const card=a=>`<li data-id="${a.id}"><a href="#ad-${a.id}"><span class="pic">${a.ph[0]?`<img src="${src(a.ph[0])}" alt="" loading="lazy">`:draw(a.c)}</span><b>${price(a.p)}</b><span class="t">${esc(a.t)}</span><small>${a.r}<br>${when(a.at)}</small></a>${heart(a)}</li>`;
+
+// Every load takes a number; an answer that is no longer the newest is dropped.
+async function home(more){
+ const f={q:$('q').value.trim(),c:cat,r:$('f-r').value,min:$('f-min').value,max:$('f-max').value,s:$('f-s').value},on=f.q||f.c||f.r||num(f.min)!==null||num(f.max)!==null,my=++seq;
+ document.querySelectorAll('#cats button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c==cat));
+ $('head').textContent=cat?CATS[cat][0]:on?'Topilgan e’lonlar':'Yangi e’lonlar';$('clear').hidden=!on;
+ if(!list)put($('none'),WAIT);
+ try{
+  const x=await api('ads?'+new URLSearchParams({...f,skip:more?list.ads.length:0}));if(my!=seq)return;
+  if(more){const had=new Set(list.ads.map(a=>a.id));x.ads=[...list.ads,...x.ads.filter(a=>!had.has(a.id))]}
+  list=x;paint();
+  put($('none'),x.ads.length?'':on?note('other','Bunday e’lon topilmadi','Boshqa soʻz yozib koʻring yoki filtrlarni tozalang.'):note('other','Rasta hozircha boʻsh','Birinchi e’lonni siz joylang: nomi, narxi, rasmi va telefon raqamingiz yetarli.',SELL));
+ }catch(e){if(my!=seq)return;if(more)return say(e.message);list=null;$('grid')._h=$('grid').innerHTML=$('count').textContent='';$('more').hidden=true;put($('none'),oops(e))}
+}
+const paint=()=>{put($('grid'),list.ads.map(card).join(''));$('count').textContent=list.total?list.total+' ta e’lon':'';$('more').hidden=list.ads.length>=list.total};
+const paintAd=()=>{const a=ad;put($('ad'),`<div><div class="gal" id="gal" tabindex="0" aria-label="Rasmlar">${a.ph.map((i,n)=>`<img src="${src(i)}" alt="${esc(a.t)}, ${n+1}-rasm">`).join('')||`<span class="pic">${draw(a.c)}</span>`}</div>${a.ph.length>1?`<div class="row" style="margin-top:10px"><button class="plain" data-go="-1">Oldingi rasm</button><button class="plain" data-go="1">Keyingi rasm</button></div>`:''}</div>
+ <div><p class="price">${price(a.p)}</p><h2>${esc(a.t)}</h2><p><small>${CATS[a.c][0]}, ${a.r}<br>${when(a.at)}</small></p>
+ <div class="call"><p>${esc(a.n)}</p><a class="tel" href="tel:+${a.tel}">${phone(a.tel)}</a><br><button class="plain" data-copy="+${a.tel}">Raqamni nusxalash</button></div>
+ <p class="desc">${esc(a.d)}</p><p><small>Mahsulotni koʻrmasdan oldindan pul oʻtkazmang.</small></p>
+ <div class="row"><button class="plain" data-fav="${a.id}" aria-pressed="${faved(a.id)}">${faved(a.id)?'Saqlangandan olish':'Saqlash'}</button>${a.my?`<button class="plain" data-edit="1">Tahrirlash</button>`:''}${a.my||me?.mod?`<button class="plain del" data-del="1">Oʻchirish</button>`:''}</div></div>`)};
+async function one(){
+ const id=location.hash.slice(4),my=++seq;if(ad?.id!=id)put($('ad'),WAIT);
+ try{const a=await api('ads/'+encodeURIComponent(id));if(my!=seq)return;ad=a;paintAd()}
+ catch(e){if(my==seq){ad=null;put($('ad'),e.status==404?note('other','Bu e’lon topilmadi','Sotuvchi uni oʻchirgan boʻlishi mumkin.'):oops(e))}}
+}
+async function shelf(k,empty){
+ const my=++seq;put($('g-'+k),'');put($('n-'+k),WAIT);
+ try{const x=await api(k);if(my!=seq)return;put($('g-'+k),x.ads.map(card).join(''));put($('n-'+k),x.ads.length?'':empty)}catch(e){if(my==seq)put($('n-'+k),oops(e))}
+}
+function show(){
+ if(view=='home')list?paint():home();
+ if(view=='ad')one();
+ if(view=='saved')shelf('saved',note('house','Hali hech narsa saqlanmagan','Yoqqan e’londagi yurakchani bosing, u shu yerda turadi.'));
+ if(view=='mine'){$('who').textContent=phone(me.phone);shelf('mine',note('work','Sizda hali e’lon yoʻq','Joylagan e’lonlaringiz shu yerda chiqadi, ularni tahrirlash va oʻchirish mumkin.',SELL))}
+ if(view=='sell'&&!edit){$('s-n').value||=me.n;$('s-tel').value||=phone(me.phone)}
+}
+function route(){
+ const h=location.hash.slice(1),v=h.startsWith('ad-')?'ad':VIEWS.includes(h)&&h!='ad'?h:'home';
+ if(['saved','mine','sell'].includes(v)&&!me){next=v;return location.replace('#login')}
+ if(v=='login'&&me)return location.replace('#home');
+ if(view=='home'&&v!='home')homeY=scrollY;
+ view=v;for(const x of VIEWS)$('v-'+x).hidden=x!=v;
+ const tab=v=='login'?next:v;document.querySelectorAll('nav a').forEach(a=>a.hash=='#'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ show();scrollTo(0,v=='home'?homeY:0);
+}
+
+const thumbs=()=>{$('thumbs').innerHTML=shots.map((s,i)=>`<div><img src="${esc(s.url)}" alt="${i+1}-rasm"><button type="button" data-rm="${i}" aria-label="${i+1}-rasmni olib tashlash">×</button></div>`).join('')+(shots.length<6?'<label for="file" id="add">Rasm qoʻshish</label>':'')};
+const errs=e=>{for(const k of F){$('e-'+k).textContent=e[k]||'';$('s-'+k).setAttribute('aria-invalid',!!e[k])}const bad=F.find(k=>e[k]);if(bad)$('s-'+bad).focus();return bad};
+const titles=()=>{$('formhead').textContent=edit?'E’lonni tahrirlash':'Yangi e’lon';$('send').textContent=edit?'Oʻzgarishlarni saqlash':'E’lonni joylash'};
+function fill(a){edit=a?.id??null;for(const k of F)$('s-'+k).value=a?k=='tel'?phone(a.tel):k=='p'?a.p===null?'':group(a.p):a[k]:'';shots=(a?.ph||[]).map(id=>({id,url:src(id)}));errs({});$('e-ph').textContent=$('e-all').textContent='';titles();thumbs()}
+async function shrink(f){const b=await createImageBitmap(f),k=Math.min(1,1280/Math.max(b.width,b.height)),v=document.createElement('canvas');v.width=Math.round(b.width*k);v.height=Math.round(b.height*k);const x=v.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,v.width,v.height);x.drawImage(b,0,0,v.width,v.height);return new Promise((y,n)=>v.toBlob(o=>o?y(o):n(Error('blob')),'image/jpeg',.82))}
+
+$('form').onsubmit=async ev=>{ev.preventDefault();if(busy)return;
+ const v=Object.fromEntries(F.map(k=>[k,$('s-'+k).value]));if(errs(check(v)))return;
+ busy=true;$('send').disabled=true;$('send').textContent='Saqlanmoqda…';$('e-all').textContent='';
+ try{
+  for(const s of shots)if(!s.id)s.id=(await api('photos','POST',s.blob)).id;
+  const {id}=await api(edit?'ads/'+edit:'ads',edit?'PUT':'POST',{...v,ph:shots.map(s=>s.id)});
+  me.n=v.n.trim();list=null;say(edit?'Oʻzgarishlar saqlandi.':'E’loningiz joylandi.');fill();location.hash='ad-'+id;
+ }catch(x){if(x.fields)errs(x.fields);$('e-all').textContent=x.message}
+ busy=false;$('send').disabled=false;titles();
+};
+$('file').onchange=async ev=>{const fs=[...ev.target.files];ev.target.value='';$('e-ph').textContent='';
+ for(const f of fs){if(shots.length>=6){$('e-ph').textContent='Koʻpi bilan 6 ta rasm qoʻshiladi.';break}
+  try{const blob=await shrink(f);shots.push({blob,url:URL.createObjectURL(blob)})}catch{$('e-ph').textContent='Bu faylni ochib boʻlmadi. JPG yoki PNG rasm tanlang.'}}
+ thumbs()};
+$('s-p').onblur=()=>{const v=$('s-p').value;if(/^[\d\s]+$/.test(v)&&num(v)!==null)$('s-p').value=group(num(v))};
+
+$('l-sw').onclick=()=>{joining=!joining;$('loginhead').textContent=$('l-go').textContent=joining?'Hisob ochish':'Kirish';$('l-sw').textContent=joining?'Hisobim bor':'Yangi hisob ochish';$('l-p').autocomplete=joining?'new-password':'current-password';$('e-l').textContent=''};
+$('login').onsubmit=async ev=>{ev.preventDefault();$('l-go').disabled=true;$('e-l').textContent='';
+ try{me=await api(joining?'register':'login','POST',{phone:$('l-tel').value,password:$('l-p').value});$('l-p').value='';list=null;const to=next;next='';location.replace('#'+(to||'home'))}
+ catch(e){$('e-l').textContent=e.message}
+ $('l-go').disabled=false};
+$('out').onclick=async()=>{try{await api('logout','POST');me=null;list=null;fill();location.hash='home'}catch(e){say(e.message)}};
+
+const ask=t=>new Promise(y=>{const d=$('ask');$('ask-t').textContent=t;d.returnValue='';$('ask-y').onclick=()=>d.close('y');$('ask-n').onclick=()=>d.close();d.onclose=()=>y(d.returnValue=='y');d.showModal();$('ask-n').focus()});
+addEventListener('click',async ev=>{
+ const b=ev.target.closest('button,a');if(!b)return;const s=b.dataset;
+ if(b.hash=='#sell'&&edit)fill();
+ if(b.hash=='#home'&&b.closest('header')){list=null;homeY=0;if(view=='home'){show();scrollTo(0,0)}}
+ if(s.again){list=null;show()}
+ if(s.c!==undefined){cat=cat==s.c?'':s.c;home();$('head').scrollIntoView({block:'nearest'})}
+ if(s.rm){shots.splice(+s.rm,1);thumbs()}
+ if(s.go)$('gal').scrollBy({left:s.go*$('gal').clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+ if(s.copy)navigator.clipboard.writeText(s.copy).then(()=>say('Raqam nusxalandi.'),()=>say('Nusxalab boʻlmadi, raqamni qoʻlda belgilang.'));
+ if(s.edit){fill(ad);location.hash='sell'}
+ if(s.fav){
+  if(!me)return toLogin(location.hash.slice(1));
+  const on=!faved(s.fav);b.disabled=true;
+  try{await api('favs/'+s.fav,on?'PUT':'DELETE');me.favs=on?[...me.favs,s.fav]:me.favs.filter(x=>x!=s.fav);b.setAttribute('aria-pressed',on);if(!b.classList.contains('heart'))b.textContent=on?'Saqlangandan olish':'Saqlash'}catch(e){say(e.message)}
+  b.disabled=false}
+ if(s.del){const a=ad;if(!await ask(`«${a.t}» e’loni butunlay oʻchirilsinmi?`))return;
+  try{await api('ads/'+a.id,'DELETE');list=null;say('E’lon oʻchirildi.');location.hash=a.my?'mine':'home'}catch(e){say(e.message)}}
+});
+$('more').onclick=()=>home(true);
+$('clear').onclick=()=>{cat='';for(const i of['q','f-r','f-min','f-max'])$(i).value='';home()};
+let typing;
+for(const i of S)$(i).addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>{if(view=='home')home();else{list=null;homeY=0;location.hash='home'}},250)});
+addEventListener('hashchange',route);
+
+const opt=(v,t=v)=>`<option value="${v}">${t}</option>`,regs=REG.map(x=>opt(x)).join('');
+$('cats').innerHTML=Object.keys(CATS).map(k=>`<button data-c="${k}" aria-pressed="false">${draw(k)}${CATS[k][0]}</button>`).join('');
+$('f-r').innerHTML=opt('','Hamma hudud')+regs;$('s-r').innerHTML=opt('','Tanlang')+regs;
+$('s-c').innerHTML=opt('','Tanlang')+Object.keys(CATS).map(k=>opt(k,CATS[k][0])).join('');
+fill();
+me=await api('me').catch(()=>null);
+route();

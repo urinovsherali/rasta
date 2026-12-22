@@ -1,0 +1,46 @@
+// Run: node test-ui.mjs [screenshot folder]. Needs Playwright. Walks through the site in a real browser.
+import assert from 'node:assert';
+import {spawn} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const DATA=mkdtempSync(tmpdir()+'/rasta-'),PORT=3912,shots=process.argv[2],U='http://localhost:'+PORT;
+const srv=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,DATA,PORT},stdio:['ignore','pipe','inherit']});
+let b;
+try{
+ await new Promise(ok=>srv.stdout.once('data',ok));b=await chromium.launch();
+ const errors=[],open=async()=>{const p=await (await b.newContext({viewport:{width:1100,height:900}})).newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>/Content Security/.test(m.text())&&errors.push(m.text()));return p};
+ const p=await open(),snap=async n=>shots&&p.screenshot({path:`${shots}/${n}.png`}),seen=(s,o)=>p.locator(s,o).first().waitFor();
+ const grid=want=>p.waitForFunction(w=>JSON.stringify([...document.querySelectorAll('#grid .t')].map(x=>x.textContent))==w,JSON.stringify(want));
+ await p.goto(U);await seen('text=Rasta hozircha boʻsh');
+ // Posting asks for an account first, then returns to the form
+ await p.click('nav .cta');await seen('#v-login:not([hidden])');await p.click('#l-sw');await p.fill('#l-tel','90 555 01 01');await p.fill('#l-p','parol-ann-1');await snap('login');await p.click('#l-go');
+ await seen('#form');assert.equal(await p.inputValue('#s-tel'),'+998 90 555 01 01');
+ await p.click('#send');assert.equal(await p.locator('#form .err:not(:empty)').count(),5);
+ await p.fill('#s-t','Toʻy <b>koʻylagi</b>');await p.selectOption('#s-c','wear');await p.selectOption('#s-r','Samarqand');await p.fill('#s-p','1500000');await p.fill('#s-d','Bir marta kiyilgan, 46 oʻlcham.');await p.fill('#s-n','Sinov');
+ const png=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=1600;c.height=1200;const x=c.getContext('2d');x.fillStyle='#2743c9';x.fillRect(0,0,1600,1200);x.fillStyle='#ffc796';x.fillRect(500,200,600,1000);return c.toDataURL().split(',')[1]});
+ await p.setInputFiles('#file',[1,2].map(n=>({name:n+'.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})));await p.locator('#thumbs img').nth(1).waitFor();
+ await p.click('#send');await seen('#ad .price');assert.equal(await p.locator('#ad h2 b').count(),0,'markup in a title stays text');
+ await p.waitForFunction(()=>document.querySelector('#gal img').naturalWidth==1280);await snap('ad');
+ // A second person: sees it, cannot change it, saves it after logging in
+ const g=await open();
+ await g.goto(U+'/'+new URL(p.url()).hash);await g.locator('#ad .tel').waitFor();assert.equal(await g.locator('#ad .tel').textContent(),'+998 90 555 01 01');assert.equal(await g.locator('[data-edit],[data-del]').count(),0);
+ await g.click('#ad [data-fav]');await g.click('#l-sw');await g.fill('#l-tel','905550102');await g.fill('#l-p','parol-bob-1');await g.click('#l-go');
+ await g.click('#ad [data-fav]');await g.locator('text=Saqlangandan olish').waitFor();await g.click('nav a[href="#saved"]');await g.locator('#g-saved .t').waitFor();
+ const jar=(await g.context().cookies()).map(c=>c.name+'='+c.value).join();for(let i=0;i<19;i++)await fetch(U+'/api/ads',{method:'POST',headers:{cookie:jar},body:JSON.stringify({t:'Sinov buyumi '+i,c:['auto','home','tech','house','kids','pets','work','other'][i%8],r:'Jizzax',p:String(i*125000),d:'Sinov uchun tavsif matni.',n:'Sinov',tel:'905550102',ph:[]})});
+ // Search and filters
+ await p.click('nav a[href="#home"]');await seen('text=20 ta e’lon');await snap('home');
+ await p.fill('#q',"to'y");await grid(['Toʻy <b>koʻylagi</b>']);await p.click('#clear');await seen('text=20 ta e’lon');
+ await p.click('[data-c=auto]');await grid(['Sinov buyumi 16','Sinov buyumi 8','Sinov buyumi 0']);await p.selectOption('#f-s','low');await grid(['Sinov buyumi 0','Sinov buyumi 8','Sinov buyumi 16']);
+ await p.fill('#q','yoʻq narsa');await seen('text=Bunday e’lon topilmadi');await p.click('#clear');
+ // Edit, cancel delete, delete, log out
+ await p.click('nav a[href="#mine"]');await p.click('#g-mine a');await p.click('[data-edit]');assert.equal(await p.locator('#thumbs img').count(),2);
+ await p.click('[data-rm="0"]');await p.fill('#s-p','');await p.click('#send');await seen('#ad .price',{hasText:'Kelishiladi'});assert.equal(await p.locator('#gal img').count(),1);
+ await p.click('[data-del]');await p.click('#ask-n');await p.click('[data-del]');await p.click('#ask-y');await seen('text=Sizda hali e’lon yoʻq');
+ await p.click('#out');await seen('#v-home:not([hidden])');await p.click('nav a[href="#mine"]');await seen('#v-login:not([hidden])');
+ // Nothing overflows on small screens
+ for(const [n,w,dark] of [['phone',360],['pane-dark',720,1]]){await p.setViewportSize({width:w,height:800});await p.emulateMedia({colorScheme:dark?'dark':'light'});
+  for(const h of ['home','login']){await p.evaluate(h=>{location.hash=h},h);await seen(`#v-${h}:not([hidden])`);await p.waitForTimeout(200);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${h} fits ${w}px`);await snap(n+'-'+h)}}
+ assert.deepEqual(errors,[]);console.log('ui ok');
+}finally{await b?.close();srv.kill();rmSync(DATA,{recursive:true,force:true})}
